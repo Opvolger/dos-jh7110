@@ -37,6 +37,7 @@ void ramdisk_dump_changes(void)
 {
 	uint32_t n = 0;
 
+	con_raw = 1;			/* long lines */
 	for (uint32_t s = 0; s < sectors; s++) {
 		uint32_t sum = 0;
 		if (!(changed[s / 8] & 1 << s % 8))
@@ -50,4 +51,5 @@ void ramdisk_dump_changes(void)
 		n++;
 	}
 	kprintf("SEC END %u\n", n);
+	con_raw = 0;
 }

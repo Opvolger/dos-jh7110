@@ -19,16 +19,33 @@ _Static_assert(sizeof(struct frame) == 288, "entry.S FRAME");
 #define SSTATUS_SIE 2
 #define SSTATUS_SPP 0x100
 #define SIE_STIE 0x20
+#define SIE_SEIE 0x200
 
 /* freedos/kernel/kernel/riscv/support.c */
 void *memcpy(void *d, const void *s, size_t n);
 void *memset(void *d, int c, size_t n);
 
 /* console.c */
-void con_putc(int c);
-int con_poll(void);		/* next key, or -1 */
-int con_getc(void);		/* wait for a key */
+void uart_put(int c);
+int uart_get(void);		/* next byte, or -1 */
+void uart_init(uint64_t hart);
+void uart_interrupt(void);
+extern int con_raw;		/* kprintf writes straight to the serial port */
 void kprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* bios.c: the screen and the keyboard */
+void con_putc(int c);
+int con_peek(void);		/* next key, or -1; does not take it */
+int con_getc(void);		/* wait for a key */
+void int10(struct frame *f);
+void int16(struct frame *f);
+
+/* entry.S */
+__attribute__((returns_twice)) int save_point(uint64_t *buf);		/* returns 0, and 1 after jump_back */
+_Noreturn void jump_back(uint64_t *buf);
+
+/* main.c */
+_Noreturn void restart(void);
 
 /* sbi.c */
 void sbi_set_timer(uint64_t when);

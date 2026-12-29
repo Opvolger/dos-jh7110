@@ -112,7 +112,13 @@ user_run:
 	fence.i
 	mv	sp, a1
 	mv	a0, a2
+	la	ra, user_return
 	sret
+/* a handler of a program (INT 23h) returns to this, still in U-mode */
+	.globl user_return
+user_return:
+	li	a7, 0x123
+	ecall
 
 	.globl user_exit
 user_exit:
@@ -132,6 +138,25 @@ user_exit:
 	addi	sp, sp, 224
 	ret
 	.option	pop
+
+/* setjmp and longjmp, for restarting an INT 21h call */
+	.globl save_point, jump_back
+save_point:
+	.irp	n, 0,1,2,3,4,5,6,7,8,9,10,11
+	sd	s\n, \n * 8(a0)
+	.endr
+	sd	ra, 96(a0)
+	sd	sp, 104(a0)
+	li	a0, 0
+	ret
+jump_back:
+	.irp	n, 0,1,2,3,4,5,6,7,8,9,10,11
+	ld	s\n, \n * 8(a0)
+	.endr
+	ld	ra, 96(a0)
+	ld	sp, 104(a0)
+	li	a0, 1
+	ret
 
 	.bss
 	.balign 8

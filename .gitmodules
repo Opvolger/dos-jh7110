@@ -2,3 +2,7 @@
 	path = freedos/kernel
 	url = https://github.com/Opvolger/freedos-kernel.git
 	branch = riscv-support
+[submodule "freedos/freecom"]
+	path = freedos/freecom
+	url = https://github.com/Opvolger/freecom.git
+	branch = riscv-support

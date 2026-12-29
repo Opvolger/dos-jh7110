@@ -25,8 +25,17 @@ static const char *const causes[] = {
  * The results come back in the same registers, a6 = flags. When DOS returns a pointer
  * in ES:BX or DS:SI, t0 = DS and t1 = ES: paragraph numbers, address = t1 * 16 + a1.
  */
+static struct call {
+	struct frame *f;
+	uint64_t point[14];		/* to start this call again, after ^C */
+} *current;
+
 static void int21(struct frame *f)
 {
+	struct call c = { .f = f }, *old = current;
+
+	current = &c;
+	save_point(c.point);
 	unsigned long r[R_COUNT] = {
 		[R_AX] = f->a0, [R_BX] = f->a1, [R_CX] = f->a2, [R_DX] = f->a3,
 		[R_SI] = f->a4, [R_DI] = f->a5, [R_BP] = f->s0,
@@ -36,9 +45,29 @@ static void int21(struct frame *f)
 	if ((f->a0 >> 8 & 0xff) == 0x49 || (f->a0 >> 8 & 0xff) == 0x4a)
 		r[R_ES] = f->t1;
 	dos_int21(r);
+	current = old;
 	f->a0 = r[R_AX], f->a1 = r[R_BX], f->a2 = r[R_CX], f->a3 = r[R_DX];
 	f->a4 = r[R_SI], f->a5 = r[R_DI], f->a6 = r[R_FLAGS];
 	f->t0 = r[R_DS], f->t1 = r[R_ES];
+}
+
+/* INT 23h: a function of the program, that returns 0 to go on or 1 to end the program */
+#define HANDLER_DONE 0x123		/* "INT" number that user_return in entry.S uses */
+static int in_handler, handler_done;
+
+void break_handler(void *handler)
+{
+	struct call *c = current;
+
+	in_handler++;
+	handler_done = 0;
+	user_run((uint64_t)handler, (c->f->sp - 256) & ~15ul, NULL);
+	in_handler--;
+	if (!handler_done)		/* it did not return: it ended the program itself */
+		user_exit();
+	current = c;
+	if (handler_done == 1)
+		jump_back(c->point);
 }
 
 void trap(struct frame *f)
@@ -50,6 +79,10 @@ void trap(struct frame *f)
 			bios_ticks = 0, bios_days++;
 		next_tick += TICK;
 		sbi_set_timer(next_tick);
+		return;
+	}
+	if (f->scause == (1ull << 63 | 9)) {
+		uart_interrupt();
 		return;
 	}
 	if (f->scause == 8) {		/* ecall from a program: a7 = interrupt number */
@@ -67,6 +100,28 @@ void trap(struct frame *f)
 			f->a0 = 0;
 			int21(f);
 		}
+		switch (f->a7) {
+		case 0x10:
+			int10(f);
+			return;
+		case 0x16:
+			int16(f);
+			return;
+		case 0x19:
+			restart();
+		case 0x28:		/* DOS is idle */
+		case 0x2f:		/* nothing is installed: AL stays 0 */
+			f->a6 = 0;
+			return;
+		case 0x29:
+			con_putc(f->a0);
+			return;
+		case HANDLER_DONE:
+			if (in_handler) {
+				handler_done = f->a0 ? 2 : 1;
+				user_exit();
+			}
+		}
 		kprintf("\nUnsupported INT %02lxh\n", f->a7);
 		dos_abort();
 	}
@@ -80,7 +135,6 @@ void trap(struct frame *f)
 	if (from_user)
 		dos_abort();
 	kprintf("Press a key to reboot\n");
-	while (con_poll() < 0)
-		;
+	con_getc();
 	reboot();
 }

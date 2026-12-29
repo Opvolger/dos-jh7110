@@ -19,8 +19,10 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | Step 1: own kernel, serial text, traps, timer | ✅ | `make test` passes on the board (2026-12-29) |
 | Step 2: FreeDOS core on a RAM disk | ✅ | files, directories, memory, handles; FAT12, FAT16 and FAT32 |
 | Step 3a: programs loaded from disk | ✅ | `INT 21h` 4B00h, nested programs, exit codes, floating point |
-| Step 3b: C library and FreeCOM | ⏳ next | `COMMAND.COM` is now a small temporary shell (`programs/command.c`) |
-| Disk driver, HDMI text, USB keyboard | — | steps 4 and 5 |
+| Step 3b: C library and FreeCOM | ✅ | FreeCOM 0.87 is `COMMAND.COM`: batch files, pipes, history, Tab; Ctrl-C works |
+| Disk driver | ⏳ next | step 4 |
+| Screen, keyboard, mouse, sound | — | steps 5 to 7 |
+| Games: Doom and Doom II | — | step 8, only after steps 5 to 7 |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Plan
@@ -29,17 +31,45 @@ and cannot be recompiled. (The directory name is from the first idea.)
        `INT 21h` functions, a test program in U-mode, reboot.
 2. [x] FreeDOS core (FAT file system, memory, handles, DOS functions) with a RAM disk: list, read
        and write files.
-3. [ ] Programs.
+3. [x] Programs.
    - [x] Load RISC-V programs from disk (`INT 21h` 4Bh, PSP, environment, 4Dh)
-   - [ ] C library in `lib/`: only the start-up code and the `mem*` functions exist. FreeCOM needs
-         stdio, string, ctype, stdlib, `dos.h`, `io.h`, `dir.h`, `conio.h`, `setjmp`
-   - [ ] FreeCOM (github.com/FDOS/freecom, ~35,000 lines of C) as `COMMAND.COM`. It has GCC support
-         and an `__LP64__` type already. x86 code to replace: `shell/cswap*`, `kswap.c`,
-         `loadhigh.c`, `lib/lfnfuncs.c`, `lib/lowexec.asm`, `suppl/p-gcc.h`, the other `.asm` files
+   - [x] C library in `lib/`: stdio, string, ctype, stdlib, setjmp, time, and the DOS headers `dos.h`,
+         `io.h`, `dir.h`, `conio.h` with the names of Borland and Watcom C
+   - [x] FreeCOM (github.com/FDOS/freecom) as `COMMAND.COM`, with `INT 10h`, `INT 16h` and `INT 23h`
+         in the kernel for it
 4. [ ] Disk driver, so files survive a reboot. **NVMe first** (the user allows wiping it, nothing
        on it needs to be kept), SD card later.
-5. [ ] HDMI text screen and USB keyboard. Register settings for the DC8200 and HDMI PHY can be
-       found through `~/code/linux-drm-jh7110` (GPL code, compatible with this project).
+5. [ ] Screen (HDMI), used through the VGA BIOS functions (`INT 10h`).
+   - [ ] HDMI output with a framebuffer (DC8200, HDMI controller and PHY)
+   - [ ] Text mode 80x25 (mode 3), and the DOS console on it next to the serial port
+   - [ ] Graphics mode 13h (320x200, 256 colours, palette), scaled up to the HDMI mode. There is no
+         VGA hardware: programs need a way to ask for the address of the buffer instead of A000h
+6. [ ] USB keyboard and mouse.
+   - [ ] USB host controller, hubs and HID boot protocol
+   - [ ] Keyboard: `INT 16h` and the DOS console, plus key press *and release* events for games
+   - [ ] Mouse: `INT 33h`
+7. [ ] Sound over HDMI: play PCM samples, with an interface for programs (to be designed; there is
+       no Sound Blaster to imitate).
+8. [ ] Doom and Doom II, after steps 5 to 7 (see *Code to reuse*). First without sound, then sound
+       effects, then music. The user owns both on Steam; under
+       `~/.local/share/Steam/steamapps/common/` the original data files are
+       `Ultimate Doom/base/DOOM.WAD` (12 MB) and `Doom 2/base/DOOM2.WAD` (14 MB). Not the ones in
+       `rerelease/`. **Never commit WAD files:** they are not free. Copy them to the disk image in
+       `build/` (not in git) when building.
+
+### Code to reuse
+
+| For | Source | License | Notes |
+| --- | --- | --- | --- |
+| NVMe, PCIe | U-Boot, `drivers/nvme`, `drivers/pci` | check per file | works on this board in U-Boot |
+| HDMI picture | `~/code/linux-drm-jh7110/linux-7.4`: `drivers/gpu/drm/verisilicon/`, `drivers/gpu/drm/bridge/*inno-hdmi.c`, `drivers/phy/phy-inno-hdmi.c`, `drivers/phy/starfive/phy-jh7110-inno-hdmi.c`, `drivers/soc/starfive/jh7110-hdmi-subsystem.c` | mostly GPL-2.0-only | works in Linux on the VisionFive 2; take the register sequences, not the DRM framework |
+| HDMI sound | same project: patches 0040 to 0042, `sound/soc/dwc/dwc-i2s.c` | GPL-2.0-only | works there; `board-tools/hdmi-audio-test.sh` shows how to check sound with the capture card |
+| USB, hubs, keyboard | U-Boot, `drivers/usb/host/xhci*.c`, `common/usb.c`, `usb_hub.c`, `usb_kbd.c` | GPL-2.0+ | first choice; the mouse is a small addition (HID boot protocol) |
+| USB, second choice | github.com/cherry-embedded/CherryUSB | Apache-2.0 | has xHCI and HID, but Apache-2.0 cannot be combined with GPL-2.0-only code. TinyUSB (MIT) has no xHCI driver |
+| Doom | github.com/ozkl/doomgeneric | GPL-2.0 | five functions to write: init, draw frame, sleep, ticks, get key. Data: see step 8 |
+
+**License:** copying GPL-2.0-only code from Linux makes the combined kernel GPL-2.0-only, instead of
+the GPL-2.0-or-later under *Design*.
 
 ## Design
 
@@ -67,8 +97,22 @@ and cannot be recompiled. (The directory name is from the first idea.)
   end of the block, U-mode, FPU on. The EXEC parameter block has 4 unused bytes after the
   environment segment, so that its pointers are aligned (`hdr/process.h`). The loader is
   `kernel/riscv/exec.c`, the counterpart of `task.c`.
-- `INT 1Ah` function 0 gives the timer ticks in CX:DX. `INT 20h` ends a program.
-- **Not there yet:** `INT 21h` 4B01h and 4B03h (load without running, overlays); INT 24h always answers "fail"; no INT 28h and INT 2Fh.
+- `INT 1Ah` function 0 gives the timer ticks in CX:DX. `INT 19h` restarts the board (`REBOOT.COM`),
+  `INT 20h` ends a program.
+- **Screen and keyboard** (`kernel/bios.c`): `INT 10h` keeps an 80x25 text screen in memory and shows
+  it on the serial terminal with ANSI codes; the HDMI driver can show the same buffer. The cursor
+  moves with relative codes, so the terminal may have more than 25 lines. `INT 16h` turns the escape
+  codes of arrow and function keys into scan codes. Bytes from the UART arrive by interrupt in a
+  4 KB buffer, so typing ahead works.
+- **Ctrl-C** (`INT 23h`): the vector points to a C function `int handler(void)` in the program, called
+  in U-mode; it may use DOS. It returns 0 to go on (DOS starts the interrupted call again) or 1 to
+  end the program. Without a handler the program ends.
+- **FreeCOM** is built without swapping, long file names, `LOADHIGH`, `LOADFIX` and installable commands
+  (`riscv/config.h`). `word` has 32 bits there, because it holds segments. New code is in `riscv/` and
+  `suppl/p-riscv.h`; the changes in existing files are small `#ifdef __riscv` parts. Its messages are
+  a resource at the end of `COMMAND.COM`.
+- **Not there yet:** `INT 21h` 4B01h and 4B03h (load without running, overlays); INT 24h always answers
+  "fail"; INT 28h and INT 2Fh do nothing.
 - **Internal structures** (PSP, MCB, device headers) get 64-bit pointers and so another layout than
   on x86. On-disk structures (FAT, BPB, directory entries) must keep their exact layout.
 - **Why FreeDOS, not MS-DOS 4.0** (MIT): MS-DOS 4.0 has ~383,000 lines of assembler, the FreeDOS
@@ -79,33 +123,41 @@ and cannot be recompiled. (The directory name is from the first idea.)
 
 ```text
 Makefile          make / make run / make test / make clean (make help)
-kernel/           our kernel: entry.S (boot, traps, U-mode), console.c, trap.c (INT 21h entry), sbi.c,
-                  fdt.c, ramdisk.c
+kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry), bios.c (screen, keyboard),
+                  console.c (UART), sbi.c, fdt.c, ramdisk.c
 freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
+freedos/freecom   submodule: github.com/Opvolger/freecom, branch riscv-support
 disk/             files that are put on the RAM disk
 lib/              start-up code and C library for programs
-programs/         command.c (COMMAND.COM), test.c (TEST.EXE), crash.c (CRASH.EXE)
+programs/         reboot.c, and test programs: test.c (DOS), libtest.c (C library), ctrlc.c, testpipe.c,
+                  crash.c
 board-tools/      power, serial, U-Boot and HDMI capture tools
 build/ logs/      not in git
 ```
 
-**The fork:** RISC-V changes to FreeDOS go on branch `riscv-support`. Remotes in the submodule:
-`origin` = the fork, `upstream` = FDOS/kernel (push disabled).
+**The forks:** RISC-V changes to FreeDOS go on branch `riscv-support`. Remotes in the submodules:
+`origin` = the fork, `upstream` = FDOS/kernel or FDOS/freecom (push disabled). Other open source code
+may be forked in the same way (decided by the user): keep changes to existing files small, so that
+upstream can be merged.
 
-The git settings for `~/code` do not reach the submodule, because its git directory is
-`.git/modules/freedos/kernel`. After a fresh clone, copy them:
+The git settings for `~/code` do not reach the submodules, because their git directories
+are in `.git/modules/`. After a fresh clone, copy them:
 
 ```bash
-git -C freedos/kernel config user.email "$(git config user.email)"
-git -C freedos/kernel config core.sshCommand "$(git config core.sshCommand)"
-git -C freedos/kernel remote set-url origin git@github.com:Opvolger/freedos-kernel.git
+for m in kernel:freedos-kernel freecom:freecom; do
+  d=freedos/${m%%:*}
+  git -C $d config user.email "$(git config user.email)"
+  git -C $d config core.sshCommand "$(git config core.sshCommand)"
+  git -C $d remote set-url origin git@github.com:Opvolger/${m#*:}.git
+done
 ```
 
 ## Working with the board
 
 Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` unless noted.
 
-- `make test`: build, load, run and check; ends back at the U-Boot prompt. About a minute.
+- `make test`: build, load, run and check; ends back at the U-Boot prompt. About 70 seconds. The board
+  may be in DOS (it types `reboot`) or at the U-Boot prompt.
   Changed sectors come back over serial, and the resulting image is checked with `fsck.fat`.
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
   (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
@@ -138,8 +190,6 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 
 ## Open questions
 
-- Console input is polled; keys typed while a program computes can be lost after 16 bytes (UART FIFO).
-  Needs the PLIC interrupt later.
 - Not tested in QEMU: `qemu-system-riscv64` is not installed. The kernel is JH7110 only.
 
 ## Progress log
@@ -169,3 +219,11 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-29:** Loader: a damaged ELF file could make a bounds check overflow and the kernel write
   outside the program; fixed, with a test. That test showed that `TEST.EXE` had no relocations at all
   (the compiler had removed the table), so its relocation check proved nothing; fixed too.
+- **2026-12-29:** Plan extended at the user's request: screen, keyboard and mouse, and sound as
+  separate steps, then Doom and Doom II. Looked for code to reuse (see *Code to reuse*); nothing
+  of it has been built or tried yet.
+- **2026-12-29:** Step 3b done: FreeCOM is the shell and the C library works. What went wrong on the way:
+  `libc.a` kept an old `crt0.o` because `ar` only adds files (the Makefile now starts with a new
+  archive); FreeCOM compared with `0xffff` where it meant -1; the UART interrupt never stopped until
+  the "busy" and "timeout without data" states of the DesignWare UART were cleared (there is a fallback
+  to polling now); and FreeCOM dropped the first key after a program that was stopped with Ctrl-C.

@@ -3,10 +3,12 @@
 #include <dos.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 int main(int argc, char **argv);
 
-struct psp *_psp;
+uint32_t _psp;
+unsigned char _osmajor, _osminor;
 char **environ;
 
 #define MAX_ARGS 64
@@ -18,7 +20,8 @@ __attribute__((used)) static void start(struct psp *psp)
 	char *s = (char *)((uintptr_t)psp->env << 4), *d;
 	int argc = 1, n = 0;
 
-	_psp = psp;
+	_psp = FP_SEG(psp);
+	_osmajor = psp->dos_version, _osminor = psp->dos_version >> 8;
 	argv[0] = "";
 	if (s) {
 		for (; *s; s++) {
@@ -52,7 +55,7 @@ __attribute__((used)) static void start(struct psp *psp)
 			s++;
 		*d++ = 0;
 	}
-	_dos_exit(main(argc, argv));
+	exit(main(argc, argv));
 }
 
 asm(".globl _start\n"

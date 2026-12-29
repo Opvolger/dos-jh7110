@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* INT 21h calls and simple output, for the test programs and the temporary shell */
+/* INT 21h calls and simple output, for the test programs */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

@@ -1,7 +1,7 @@
 """Load the kernel and a disk image into RAM (TFTP, or serial YMODEM if that fails) and start it.
 usage: run.py [--test] build/kernel.img build/disk.img
 Nothing is written to a disk of the board. TFTP serves the project root (TFTP_SERVER overrides
-the address). The board must be at the U-Boot prompt or booting (autoboot is interrupted).
+the address). The board must be in DOS, at the U-Boot prompt, or booting (autoboot is interrupted).
 --test: run the self test and some shell commands, then apply the changed sectors to a copy of the
 image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at the U-Boot prompt."""
 import datetime, os, re, subprocess, sys, time
@@ -36,6 +36,7 @@ def wait(text, t, spam=None, quiet=False):
         if not quiet:
             sys.stdout.write(d.decode(errors='replace')); sys.stdout.flush()
 def to_prompt(t):
+    s.write(b'\x03\rreboot\r')	# in case DOS is running; U-Boot does not know this command
     wait(PROMPT, t, b'\x03', quiet=True)
     global rest
     time.sleep(0.3); s.reset_input_buffer(); rest = b''
@@ -72,35 +73,75 @@ if not test: sys.exit(0)
 
 def check(ok, what):
     if not ok: bad.append(what)
-wait(b'A:\\>', 60)
-
-def dos(line, *expect, t=10):
+def prompt(t):
+    """wait for the prompt of the shell, at the end of the output; returns the output"""
+    global rest
+    end, b, rest = time.time() + t, rest, b''
+    while True:
+        d = s.read(4096)
+        b += d
+        if not d and re.search(rb'(^|\r\n|\x1b\[\d+A)A:\\[A-Z0-9_.\\]*>$', b): break
+        if b'KERNEL PANIC' in b: wait(b'Press a key to reboot', 5)
+        if time.time() > end: sys.exit(f'\n*** TIMEOUT waiting for the DOS prompt')
+        sys.stdout.write(d.decode(errors='replace')); sys.stdout.flush()
+    global log
+    log += b
+    return b
+def dos(line, *expect, t=15, keys=None):
+    """a command; its output must have the expected texts. keys: (text to wait for, key) pairs"""
+    global rest
     type_line(line)
-    wait(b'\r\n', 5)
-    out = wait(b'A:\\', t)	# the prompt is A:\DIR>, but '>' alone is also in <DIR>
-    wait(b'>', 5)
+    out = b''
+    for text, key in keys or []:
+        out += wait(text.encode(), t)
+        s.write(key.encode())
+    out += prompt(t)
     for e in expect: check(e.encode() in out, f'{line}: {e}')
     return out
+out = prompt(30)
+check(b'FreeCom version' in out and b'Welcome to DOS on RISC-V' in out, 'start, AUTOEXEC.BAT')
 out = dos('test', '\r\n0 failures', t=60)
-check(b'FAIL' not in out, 'self test')
-dos('crash', 'illegal instruction', 'Exit code 255')
-dos('ver', 'DOS version 7.10')
-dos('time', f'{now:%Y-%m-%d}')
-dos('dir', 'README.TXT', 'TEST1.DAT', f'{now:%Y-%m-%d}', 'bytes free')
-dos('type readme.txt', 'Welcome to DOS on RISC-V')
+check(b'FAIL' not in out, 'TEST.EXE')
+out = dos('libtest', '\r\n0 failures', t=30)
+check(b'FAIL' not in out, 'LIBTEST.EXE')
+dos('crash', 'illegal instruction')
+dos('echo %errorlevel%', '\r\n255\r\n')
+# Ctrl-C: with a handler that goes on the first time, and without one
+out = dos('ctrlc', 'handler called', 'got a after 1 Ctrl-C', keys=[
+    ('then a\r\n', '\x03a'), ('after 1 Ctrl-C\r\n', '\x03')])
+check(b'FAIL' not in out, 'Ctrl-C ends the program')
+dos('ctrlc x', keys=[('press Ctrl-C\r\n', '\x03')])
+dos('echo %errorlevel%', '\r\n95\r\n')
+dos('ver /r', 'FreeCom version', 'DOS version 7.10', 'FreeDOS kernel')
+dos('dir', 'README', 'TEST1', f'{now:%m-%d-%y}', 'bytes free', 'Serial Number')
+dos('type READ\t', 'Welcome to DOS on RISC-V')		# Tab completes the name
 dos('md docs')
 dos('copy test1.dat docs\\copy.dat')
 dos('cd docs')
-dos('dir', 'COPY.DAT', '50000')
+dos('dir', 'COPY     DAT        50,000')
 dos('copy \\readme.txt a.txt')
 dos('ren a.txt b.txt')
-dos('dir b.txt', 'B.TXT')
-dos('del nofile.txt', 'File not found')
+dos('dir /b', 'B.TXT')
+dos('del nofile.txt', 'not found')
 dos('cd \\')
 dos('del moved.txt')
-type_line('exit')
+# redirection, a pipe, a batch file with parameters, FOR, IF and GOTO
+dos('echo one>list.txt')
+dos('echo two>>list.txt')
+dos('type list.txt', '\r\none\r\ntwo\r\n')
+dos('type list.txt | testpipe', 'read from the pipe: one')
+for line in ('@echo off', 'set v=%1', 'if "%2"=="" goto end', 'for %%f in (r*.txt *.bat) do echo [%%f]',
+             'shift', 'echo %v% %1', ':end', 'echo done'):
+    dos(f'echo {line.replace("%", "%%")}>>batch.bat')
+out = dos('batch x y', '[README.TXT]', '[AUTOEXEC.BAT]', '\r\nx y\r\n', '\r\ndone')
+check(b'[README.TXT]' not in dos('batch x', 'done'), 'IF and GOTO')
+# edit a line with the arrow keys, and get it back from the history
+dos('echo acd\x1b[D\x1b[Db', '\r\nabcd\r\n')
+dos('\x1b[A', '\r\nabcd\r\n')
+dos('cls')
+type_line('reboot')
 out = wait(b'SEC END', 120, quiet=True)
-wait(b'Press a key to reboot', 10)
+wait(b'\n', 5)
 
 # rebuild the image from the changed sectors
 image = bytearray(open(disk, 'rb').read())
@@ -125,8 +166,9 @@ check(mtype('DOCS/COPY.DAT') == want, 'COPY.DAT contents')
 check(mtype('DOCS/B.TXT') == open('disk/README.TXT', 'rb').read(), 'B.TXT contents')
 check(mtype('CRASH.TXT') == b'data', 'CRASH.TXT contents')
 check(mtype('SUB/F03.TXT') == b'F03.TXT', 'F03.TXT contents')
+check(mtype('LIST.TXT') == b'one\r\ntwo\r\n', 'LIST.TXT contents')
 check(mtype('MOVED.TXT') == b'', 'MOVED.TXT deleted')
 
-s.write(b' '); to_prompt(60)
+to_prompt(60)
 print('FAILED: ' + '; '.join(bad) if bad else 'ALL CHECKS PASSED, board is back in U-Boot')
 sys.exit(bool(bad))

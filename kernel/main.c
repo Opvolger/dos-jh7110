@@ -30,6 +30,16 @@ static int number(const char **p, int digits)
 	return v;
 }
 
+static int testing;		/* "dostest=1" */
+
+/* INT 19h */
+void restart(void)
+{
+	if (testing)
+		ramdisk_dump_changes();
+	reboot();
+}
+
 void kmain(uint64_t hart, const void *fdt)
 {
 	struct bootinfo bi = { .model = "unknown board", .args = "" };
@@ -54,6 +64,7 @@ void kmain(uint64_t hart, const void *fdt)
 	kprintf("RAM disk A: %lu KB\n", (bi.initrd_end - bi.initrd) >> 10);
 
 	timer_init();
+	uart_init(hart);
 	dos_init(_end, (void *)top, ramdisk_init(bi.initrd, bi.initrd_end));
 
 	/* no RTC yet: dostime=YYYYMMDDhhmmss from the boot arguments */
@@ -64,13 +75,12 @@ void kmain(uint64_t hart, const void *fdt)
 		dos_set_clock(y, mo, d, h, mi, s);
 	}
 
-	/* the shell; "exit" ends DOS */
+	testing = arg(bi.args, "dostest") != NULL;
+	/* the shell; with /P it never ends */
 	rc = dos_run("A:\\COMMAND.COM", " /P", "PATH=A:\\\0COMSPEC=A:\\COMMAND.COM\0PROMPT=$P$G\0");
 	if (rc < 0)
 		kprintf("Bad or missing A:\\COMMAND.COM (error %ld)\n", -rc);
-	if (arg(bi.args, "dostest"))
-		ramdisk_dump_changes();
 	kprintf("Press a key to reboot\n");
 	con_getc();
-	reboot();
+	restart();
 }
