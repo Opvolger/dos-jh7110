@@ -20,6 +20,10 @@ _Static_assert(sizeof(struct frame) == 288, "entry.S FRAME");
 #define SSTATUS_SPP 0x100
 #define SIE_STIE 0x20
 
+/* freedos/kernel/kernel/riscv/support.c */
+void *memcpy(void *d, const void *s, size_t n);
+void *memset(void *d, int c, size_t n);
+
 /* entry.S */
 long run_user(void (*entry)(void), void *user_sp);
 _Noreturn void user_exit(long code);
@@ -36,12 +40,25 @@ long sbi_base(long fid);
 _Noreturn void reboot(void);
 
 /* fdt.c */
-int fdt_scan(const void *fdt, const char **model, uint64_t *mem_base, uint64_t *mem_size);
+struct bootinfo {
+	const char *model, *args;
+	uint64_t mem_base, mem_size;
+	uint64_t initrd, initrd_end;	/* the RAM disk, from booti's 2nd argument */
+};
+int fdt_scan(const void *fdt, struct bootinfo *bi);
+
+/* ramdisk.c */
+int ramdisk_init(uint64_t start, uint64_t end);	/* returns the number of disks */
+void ramdisk_dump_changes(void);
+
+/* user.c: programs that are part of the kernel */
+void shell(void);
+void selftest(void);
+void crashtest(void);
 
 /* trap.c */
 #define TICKS_PER_DAY 0x1800B0
 extern volatile uint32_t bios_ticks;	/* 18.2 Hz, like 0040:006C */
+extern volatile uint32_t bios_days;
 void timer_init(void);
 
-/* int21.c */
-void int21(struct frame *f);

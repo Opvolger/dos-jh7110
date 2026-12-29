@@ -3,7 +3,7 @@ ENTRY(_start)
 SECTIONS
 {
 	. = 0x40200000;
-	.text : { *(.head) *(.text .text.*) }
+	.text : { KEEP(*(.head)) *(.text .text.*) }
 	.rodata : ALIGN(16) { *(.rodata .rodata.* .srodata .srodata.*) }
 	.data : ALIGN(16) { *(.data .data.* .sdata .sdata.*) }
 	. = ALIGN(16);

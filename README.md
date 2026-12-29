@@ -17,23 +17,19 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | --- | --- | --- |
 | Board reachable (serial, power, HDMI capture) | ✅ | see *Working with the board* |
 | Step 1: own kernel, serial text, traps, timer | ✅ | `make test` passes on the board (2026-12-29) |
-| `INT 21h` through `ecall` | ✅ partly | 00 01 02 06 07 08 09 0A 2C 30 40 (stdout/stderr) 4C |
-| FreeDOS sources | ⏳ | submodule on branch `riscv-support`, no RISC-V changes yet |
-| Files, program loader, `COMMAND.COM` | — | steps 2 and 3 |
+| Step 2: FreeDOS core on a RAM disk | ✅ | files, directories, memory, handles; FAT12, FAT16 and FAT32 |
+| Program loader, C library, `COMMAND.COM` | — | step 3, next. Until then a small shell is built into the kernel |
+| Disk driver, HDMI text, USB keyboard | — | steps 4 and 5 |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Plan
 
 1. [x] Stand-alone kernel started by U-Boot: serial console, traps, 18.2 Hz timer, first
        `INT 21h` functions, a test program in U-mode, reboot.
-2. [ ] FreeDOS core (FAT file system, memory, handles, DOS functions) with a RAM disk: list, read
+2. [x] FreeDOS core (FAT file system, memory, handles, DOS functions) with a RAM disk: list, read
        and write files.
-   - [ ] Choose the files to build first: `fatfs.c fatdir.c fattab.c blockio.c dosfns.c memmgr.c`
-   - [ ] `portab.h`: a RISC-V/GCC target; `FAR` empty, `MK_FP`/`FP_SEG`/`FP_OFF` replaced
-   - [ ] Replace the assembler parts (`entry.asm`, `io.asm`, `execrh.asm`, `asmsupt.asm`, ...)
-   - [ ] RAM disk block driver; the image is loaded together with the kernel
 3. [ ] Load RISC-V programs from disk (`INT 21h` 4Bh, PSP), a small C library, FreeCOM as
-       `COMMAND.COM`.
+       `COMMAND.COM`. Starts with `task.c` (not built yet; `DosExec` and `new_psp` are stubs).
 4. [ ] Disk driver, so files survive a reboot. **NVMe first** (the user allows wiping it, nothing
        on it needs to be kept), SD card later.
 5. [ ] HDMI text screen and USB keyboard. Register settings for the DC8200 and HDMI PHY can be
@@ -48,7 +44,17 @@ and cannot be recompiled. (The directory name is from the first idea.)
   devices, as on a PC. A program that crashes is ended with exit code 255.
 - **`INT n` = `ecall` with `a7 = n`.** `a0..a5` = AX BX CX DX SI DI, `a6` = flags on return (bit 0
   carry, bit 6 zero). Same function numbers as x86 DOS. Pointers are flat 64-bit addresses (DS:DX
-  becomes `a3`).
+  becomes `a3`). Results in DS and ES come back in `t0` and `t1`; `t1` is also the ES input of
+  49h and 4Ah.
+- **Segments are 32-bit paragraph numbers** (address / 16, type `PARA`). A far pointer result such
+  as ES:BX is `t1 * 16 + a1`. Memory blocks can be larger than 1 MB, and 3Fh/40h can transfer more
+  than 64 KB in one call.
+- **RAM disk:** U-Boot passes the image as the initrd of `booti`; it becomes drive A:. Changes are
+  lost at reboot. Boot arguments: `dostime=YYYYMMDDhhmmss` (sets the clock) and `dostest=1`.
+- **FreeDOS changes:** the RISC-V code is in `freedos/kernel/kernel/riscv/` (it replaces the
+  assembler files, `main.c`, `config.c` and `dsk.c`). Existing C files change as little as possible,
+  mostly through macros in `hdr/portab.h`.
+- **Not there yet:** INT 24h always answers "fail"; no INT 28h and INT 2Fh.
 - **Internal structures** (PSP, MCB, device headers) get 64-bit pointers and so another layout than
   on x86. On-disk structures (FAT, BPB, directory entries) must keep their exact layout.
 - **Why FreeDOS, not MS-DOS 4.0** (MIT): MS-DOS 4.0 has ~383,000 lines of assembler, the FreeDOS
@@ -59,22 +65,42 @@ and cannot be recompiled. (The directory name is from the first idea.)
 
 ```text
 Makefile          make / make run / make test / make clean (make help)
-kernel/           our kernel: entry.S (boot, traps, U-mode), console.c, trap.c, int21.c, sbi.c,
-                  fdt.c, selftest.c (step 1 test programs)
+kernel/           our kernel: entry.S (boot, traps, U-mode), console.c, trap.c (INT 21h entry), sbi.c,
+                  fdt.c, ramdisk.c, user.c (built-in shell and self test, run in U-mode)
 freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
+disk/             files that are put on the RAM disk
 board-tools/      power, serial, U-Boot and HDMI capture tools
 build/ logs/      not in git
+```
+
+**The fork:** RISC-V changes to FreeDOS go on branch `riscv-support`. Remotes in the submodule:
+`origin` = the fork, `upstream` = FDOS/kernel (push disabled).
+
+The git settings for `~/code` do not reach the submodule, because its git directory is
+`.git/modules/freedos/kernel`. After a fresh clone, copy them:
+
+```bash
+git -C freedos/kernel config user.email "$(git config user.email)"
+git -C freedos/kernel config core.sshCommand "$(git config core.sshCommand)"
+git -C freedos/kernel remote set-url origin git@github.com:Opvolger/freedos-kernel.git
 ```
 
 ## Working with the board
 
 Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` unless noted.
 
-- `make test`: build, load, run and check; ends back at the U-Boot prompt. Under a minute.
+- `make test`: build, load, run and check; ends back at the U-Boot prompt. About a minute.
+  Changed sectors come back over serial, and the resulting image is checked with `fsck.fat`.
+- `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
+  (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
+- **Board silent, no U-Boot prompt?** If a test is stopped while the board reboots, nobody stops the
+  autoboot and U-Boot starts LibreELEC, which prints nothing on serial. Use `power-cycle.sh`.
+  Give `make test` 100 s: sending the changed sectors back takes up to 30 s.
 - `make run`: the same without the checks. Then use `picocom -b 115200 /dev/ttyUSB0`.
 - `board-tools/run.py` (new): loads into RAM over TFTP; if that fails over serial with YMODEM (~11 KB/s).
 - `board-tools/uboot.py` (new): `python3 -I board-tools/uboot.py 'cmd1' 'cmd2'`, waits for the prompt.
 - `board-tools/power.sh on|off|state`: after `off` wait **60 s** (a power station buffers).
+  `board-tools/power-cycle.sh` does off, wait, on.
 - `board-tools/screenshot.sh out.png`: HDMI capture.
 - TFTP: container `tftp` serves this directory, build machine is `192.168.2.34`. Needs
   `sudo firewall-cmd --add-service=tftp` per session (by the user, never `--permanent`).
@@ -109,3 +135,11 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-29:** Network cable connected: DHCP and ping work in U-Boot. TFTP gets "ICMP destination
   unreachable" (firewall on the build machine). `run.py` tries TFTP first, then serial.
 - **2026-12-29:** User opened the firewall for TFTP: `make test` passes with loading over the network.
+- **2026-12-29:** Step 2 done: the FreeDOS core runs on the board and `make test` passes. Fixed on
+  the way: a NULL DPB in `sft_to_fnode` (x86 reads address 0 there without a fault), and the NUL
+  driver answering "busy" to a non-destructive read, so reading NUL never ended. `run.py` took the
+  `>` of `<DIR>` for the prompt. FAT16 (16 MB) passes too.
+- **2026-12-29:** The FAT32 test (40 MB) destroyed the FAT: `ISFAT12` computes `dpb_size - 1` with
+  `dpb_size` 0, which is 65535 with 16-bit integers but -1 here, so the FAT was written as FAT12.
+  Fixed with a cast in `hdr/fat.h`; now FAT12, FAT16 and FAT32 all pass. Watch for this kind of bug
+  in every FreeDOS file that is added.

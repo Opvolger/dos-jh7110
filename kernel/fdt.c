@@ -28,11 +28,17 @@ static int starts(const char *s, const char *prefix)
 	return 1;
 }
 
-int fdt_scan(const void *fdt, const char **model, uint64_t *base, uint64_t *size)
+static uint64_t cell(const uint8_t *p, uint32_t len)
+{
+	return len == 8 ? be64(p) : be32(p);
+}
+
+int fdt_scan(const void *fdt, struct bootinfo *bi)
 {
 	const uint8_t *f = fdt, *p, *end;
 	const char *strs;
-	int depth = 0, in_mem = 0;
+	int depth = 0;
+	enum { OTHER, MEMORY, CHOSEN } node = OTHER;
 
 	if (!f || be32(f) != 0xd00dfeed)
 		return -1;
@@ -48,21 +54,29 @@ int fdt_scan(const void *fdt, const char **model, uint64_t *base, uint64_t *size
 			while (name[n])
 				n++;
 			if (++depth == 2)
-				in_mem = starts(name, "memory@");
+				node = starts(name, "memory@") ? MEMORY :
+				       eq(name, "chosen") ? CHOSEN : OTHER;
 			p += (n + 4) & ~3ul;
 		} else if (tok == 2) {		/* end node */
-			if (depth-- == 2)
-				in_mem = 0;
+			depth--;
 		} else if (tok == 3) {		/* property */
 			uint32_t len = be32(p);
 			const char *name = strs + be32(p + 4);
 			p += 8;
 			if (depth == 1 && eq(name, "model"))
-				*model = (const char *)p;
+				bi->model = (const char *)p;
 			/* #address-cells = #size-cells = 2 on the JH7110 */
-			if (depth == 2 && in_mem && eq(name, "reg") && len >= 16) {
-				*base = be64(p);
-				*size = be64(p + 8);
+			if (depth == 2 && node == MEMORY && eq(name, "reg") && len >= 16) {
+				bi->mem_base = be64(p);
+				bi->mem_size = be64(p + 8);
+			}
+			if (depth == 2 && node == CHOSEN) {
+				if (eq(name, "bootargs"))
+					bi->args = (const char *)p;
+				if (eq(name, "linux,initrd-start"))
+					bi->initrd = cell(p, len);
+				if (eq(name, "linux,initrd-end"))
+					bi->initrd_end = cell(p, len);
 			}
 			p += (len + 3) & ~3u;
 		} else if (tok == 9) {

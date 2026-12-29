@@ -5,23 +5,46 @@ CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pic -fno-p
 	-march=rv64imac_zicsr_zifencei -mabi=lp64 -mcmodel=medany -mno-relax -MMD -MP
 LDFLAGS := -nostdlib -static -no-pie -Wl,-T,kernel/kernel.lds -Wl,--build-id=none \
 	-Wl,--no-warn-rwx-segments
+
+# The FreeDOS core, built with packed structures as on x86
+FD := freedos/kernel
+FD_SRC := blockio break chario dosfns error fatdir fatfs fattab fcbfns inthndlr ioctl memmgr \
+	network newstuff nls prf strings sysclk systime
+FD_CFLAGS := $(filter-out -Wall -Wextra -Werror,$(CFLAGS)) -Os -fsigned-char -fpack-struct \
+	-fno-strict-aliasing -ffunction-sections -fdata-sections -DWITHFAT32 -DKERNEL -I$(FD)/hdr \
+	-I$(FD)/kernel -Wno-pragmas -Wno-int-to-pointer-cast -Wno-address-of-packed-member
+FD_OBJ := $(FD_SRC:%=build/freedos/%.o) \
+	$(patsubst $(FD)/kernel/riscv/%.c,build/freedos/riscv/%.o,$(wildcard $(FD)/kernel/riscv/*.c))
+
+CFLAGS += -I$(FD)/kernel/riscv
 OBJ := $(patsubst kernel/%,build/%.o,$(wildcard kernel/*.c kernel/*.S))
 
-all: build/kernel.img		## build the kernel image
+all: build/kernel.img build/disk.img	## build the kernel and the disk image
 build/%.o: kernel/% Makefile
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
-build/kernel.elf: $(OBJ) kernel/kernel.lds
-	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJ) -o $@
+build/freedos/%.o: $(FD)/kernel/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(FD_CFLAGS) -c $< -o $@
+build/kernel.elf: $(OBJ) $(FD_OBJ) kernel/kernel.lds
+	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--gc-sections $(OBJ) $(FD_OBJ) -o $@
 build/kernel.img: build/kernel.elf
 	$(CROSS)objcopy -O binary $< $@
-run: all			## load over serial and run on the board (at the U-Boot prompt)
-	python3 -I board-tools/run.py build/kernel.img
-test: all			## same, with the step 1 checks
-	python3 -I board-tools/run.py --test build/kernel.img
+build/disk.img: board-tools/mkdisk.sh $(wildcard disk/*)
+	board-tools/mkdisk.sh $@
+run: all			## load and run on the board (at the U-Boot prompt)
+	python3 -I board-tools/run.py build/kernel.img build/disk.img
+test: all			## run the tests on the board and check the disk image
+	python3 -I board-tools/run.py --test build/kernel.img build/disk.img
+test16 test32: test%: build/kernel.img build/disk%.img	## the same tests with a FAT16 or FAT32 image
+	python3 -I board-tools/run.py --test $^
+build/disk16.img: board-tools/mkdisk.sh $(wildcard disk/*)
+	board-tools/mkdisk.sh $@ 16384 16
+build/disk32.img: board-tools/mkdisk.sh $(wildcard disk/*)
+	board-tools/mkdisk.sh $@ 40960 32
 clean:				## remove build/
 	rm -rf build
 help:
-	@grep -hE '^[a-z]+:.*##' Makefile | sed 's/:.*##/:/'
-.PHONY: all run test clean help
--include $(OBJ:.o=.d)
+	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
+.PHONY: all run test test16 test32 clean help
+-include $(OBJ:.o=.d) $(FD_OBJ:.o=.d)

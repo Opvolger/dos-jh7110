@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "kernel.h"
+#include "riscv.h"		/* FreeDOS */
 
 #define TICK 219701		/* 4 MHz time base / 18.2065 Hz */
 
-volatile uint32_t bios_ticks;
+volatile uint32_t bios_ticks, bios_days;
 static uint64_t next_tick;
 
 void timer_init(void)
@@ -19,13 +20,40 @@ static const char *const causes[] = {
 	"store access fault", "INT call", "supervisor call",
 };
 
+/*
+ * INT 21h: a0..a5 = AX BX CX DX SI DI. Pointers are flat addresses in those registers.
+ * The results come back in the same registers, a6 = flags. When DOS returns a pointer
+ * in ES:BX or DS:SI, t0 = DS and t1 = ES: paragraph numbers, address = t1 * 16 + a1.
+ */
+static void int21(struct frame *f)
+{
+	unsigned long r[R_COUNT] = {
+		[R_AX] = f->a0, [R_BX] = f->a1, [R_CX] = f->a2, [R_DX] = f->a3,
+		[R_SI] = f->a4, [R_DI] = f->a5, [R_BP] = f->s0,
+	};
+
+	/* functions 49h and 4Ah get a segment in ES */
+	if ((f->a0 >> 8 & 0xff) == 0x49 || (f->a0 >> 8 & 0xff) == 0x4a)
+		r[R_ES] = f->t1;
+	dos_int21(r);
+	f->a0 = r[R_AX], f->a1 = r[R_BX], f->a2 = r[R_CX], f->a3 = r[R_DX];
+	f->a4 = r[R_SI], f->a5 = r[R_DI], f->a6 = r[R_FLAGS];
+	f->t0 = r[R_DS], f->t1 = r[R_ES];
+}
+
+static _Noreturn void abort_program(void)
+{
+	dos_abort();
+	user_exit(255);
+}
+
 void trap(struct frame *f)
 {
 	int from_user = !(f->sstatus & SSTATUS_SPP);
 
 	if (f->scause == (1ull << 63 | 5)) {
 		if (++bios_ticks >= TICKS_PER_DAY)
-			bios_ticks = 0;
+			bios_ticks = 0, bios_days++;
 		next_tick += TICK;
 		sbi_set_timer(next_tick);
 		return;
@@ -36,10 +64,12 @@ void trap(struct frame *f)
 			int21(f);
 			return;
 		}
-		if (f->a7 == 0x20)
-			user_exit(0);
+		if (f->a7 == 0x20) {	/* same as function 00h */
+			f->a0 = 0;
+			int21(f);
+		}
 		kprintf("\nUnsupported INT %02lxh\n", f->a7);
-		user_exit(255);
+		abort_program();
 	}
 
 	kprintf("\n%s: %s (scause %lx) at %lx, address %lx\n",
@@ -49,7 +79,7 @@ void trap(struct frame *f)
 	kprintf("ra %lx sp %lx a0 %lx a1 %lx a2 %lx a3 %lx a7 %lx\n",
 		f->ra, f->sp, f->a0, f->a1, f->a2, f->a3, f->a7);
 	if (from_user)
-		user_exit(255);
+		abort_program();
 	kprintf("Press a key to reboot\n");
 	while (con_poll() < 0)
 		;
