@@ -6,10 +6,10 @@
 
 ## Goal
 
-Run DOS natively, on the bare metal of a StarFive JH7110 board: a RISC-V port of FreeDOS. No Linux
-and **no x86 emulator** (decided by the user). DOS programs are RISC-V programs that we compile
-ourselves. Existing x86 programs do not run, and that includes Windows 3.1: it is closed source
-and cannot be recompiled. (The directory name is from the first idea.)
+Run DOS natively, on the bare metal of a StarFive JH7110 board: a RISC-V port of FreeDOS, with the
+screen, sound, keyboard, mouse and disk of the board, good enough to play Doom and Doom II. No Linux and
+**no x86 emulator** (decided by the user). DOS programs are RISC-V programs that we compile ourselves;
+existing x86 programs do not run.
 
 ## Current status
 
@@ -235,7 +235,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 
 ## Progress log
 
-- **2026-12-29:** Project started. First idea was Windows 3.1 in an x86 emulator; the user chose a
+- **2026-12-29:** Project started. First idea was an x86 emulator; the user chose a
   native RISC-V DOS. Compared FreeDOS and MS-DOS 4.0, chose FreeDOS.
 - **2026-12-29:** Step 1 done. First run on the board worked except the reboot (SBI SRST hang);
   fixed with the watchdog. YMODEM failed at first because pyserial leaves the port non-blocking;
@@ -292,3 +292,4 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-29:** Step 6 done: the user tried Shift, the keyboard lights, Ctrl-C and Ctrl-Alt-Del on the USB
   keyboard. `make test16` and `test32` pass with the complete kernel.
 - **2026-12-29:** The user unplugged USB and plugged it in again: it works. All steps of the plan are done.
+- **2026-12-29:** GitHub repository renamed to `dos-jh7110`.
