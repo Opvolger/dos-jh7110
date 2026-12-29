@@ -122,6 +122,8 @@ doom
 
 - **Nothing on the serial port:** swap RX and TX, check the ground wire.
 - **`*** TFTP failed`:** the firewall, or the TFTP server serves another directory.
+- **`*** TIMEOUT waiting for b'StarFive # '`:** the scripts can restart the board from the DOS prompt, not from a game. Quit
+  the game, or switch the board off and on and start the script at once.
 - **Black HDMI screen:** the kernel only makes 640x480 at 60 Hz. What it found is on the serial port.
 - **No drive C: in DOS:** only GPT partitions whose name starts with `DOS` are used.
 - **The clock is wrong:** there is no battery clock yet. Use `date` and `time`.
