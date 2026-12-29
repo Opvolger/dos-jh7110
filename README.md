@@ -3,7 +3,7 @@
 FreeDOS, ported to RISC-V, runs on the bare metal of a StarFive VisionFive 2 Lite: HDMI picture and sound,
 USB keyboard and mouse, an NVMe disk as drive C:, and Doom. No Linux and no x86 emulator are involved.
 
-**Want to try it? See [Try it yourself](#try-it-yourself).** The rest of this file is the plan, the design
+**Want to try it? See [Try it yourself](#try-it-yourself).** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
 and the diary of the project. Most of the work was done by Claude Code, with the owner of the board.
 
 > **For a new Claude Code session:** read this whole file first. Check **Current status** and the
@@ -128,6 +128,112 @@ doom
 - **No drive C: in DOS:** only GPT partitions whose name starts with `DOS` are used.
 - **The clock is wrong:** there is no battery clock yet. Use `date` and `time`.
 - **Your own programs:** see *A new program* under *Working with the board*. Old `.EXE` files for a PC do not run.
+
+## How it works
+
+### From power on to Doom
+
+```mermaid
+flowchart TD
+    subgraph SPI["In the SPI flash of the board (not changed)"]
+        SPL["U-Boot SPL<br/>switches on the RAM"] --> SBI["OpenSBI<br/>stays in the background, below our kernel"]
+        SBI --> UB["U-Boot<br/>looks for something to start: bootflow scan"]
+    end
+
+    UB -->|"reads from the NVMe disk"| SCR["C:\BOOT\BOOT.SCR<br/>start script"]
+    SCR -->|"loads"| KIMG["C:\BOOT\KERNEL.IMG"]
+    SCR -->|"loads"| DIMG["C:\BOOT\DISK.IMG<br/>becomes RAM disk A:"]
+    KIMG -->|"booti"| KERNEL
+
+    subgraph KERNEL["KERNEL.IMG: one file, two parts"]
+        HW["<b>Our own kernel</b> (kernel/)<br/>takes the place of the PC BIOS and the drivers:<br/>HDMI, clock, serial port, sound, USB, NVMe"]
+        HW --> FD["<b>FreeDOS kernel</b> (freedos/kernel)<br/>the real DOS: files, directories, memory,<br/>starting programs, INT 21h"]
+    end
+
+    FD -->|"starts A:\COMMAND.COM"| FC["<b>FreeCOM</b> (freedos/freecom)<br/>the command line: prompt, DIR, COPY, batch files"]
+    DIMG -.->|"contains"| FC
+    FC -->|"runs"| AUTO["A:\AUTOEXEC.BAT"]
+    AUTO --> PROMPT["A:\> prompt"]
+    PROMPT -->|"you type: doom"| DOOM["<b>Doom</b> (games/doomgeneric)<br/>C:\DOOM\DOOM.EXE + DOOM.WAD"]
+
+    classDef flash fill:#e5e7eb,stroke:#6b7280,color:#111827
+    classDef ours fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef dos fill:#dcfce7,stroke:#16a34a,color:#111827
+    classDef prog fill:#ffedd5,stroke:#ea580c,color:#111827
+    class SPL,SBI,UB flash
+    class SCR,KIMG,DIMG,HW ours
+    class FD,FC,AUTO,PROMPT dos
+    class DOOM prog
+```
+
+Grey was already on the board, blue was written for this project, green is FreeDOS and orange is Doom.
+
+### Who does what while a program runs
+
+A program does not have to know the hardware. It asks DOS or the "BIOS" with an interrupt number, as on an old
+PC. On x86 that is the instruction `INT 21h`; here it is the RISC-V instruction `ecall` with 21h in register `a7`.
+
+```mermaid
+flowchart TD
+    subgraph U["Programs (U-mode)"]
+        FC["FreeCOM"]
+        DOOM["Doom"]
+        OWN["Your own program"]
+    end
+    LIB["C library (lib/)<br/>printf, fopen, malloc, ..."]
+    FC --> LIB
+    DOOM --> LIB
+    OWN --> LIB
+    LIB -->|"ecall = INT n"| S
+
+    subgraph S["KERNEL.IMG (S-mode)"]
+        TRAP["trap.c: which INT is it?"]
+        TRAP -->|"INT 21h: files, memory, programs"| FD["FreeDOS kernel"]
+        TRAP -->|"INT 10h: screen"| VID["bios.c, video.c"]
+        TRAP -->|"INT 16h: keyboard, INT 33h: mouse"| KEY["keyboard.c, mouse.c"]
+        TRAP -->|"INT 66h: sound (our own number)"| SND["sound.c"]
+        FD -->|"read and write sectors"| DISK["disk.c, nvme.c, ramdisk.c"]
+        USB["usb.c, hid.c"] --> KEY
+    end
+
+    VID --> HDMI(["HDMI picture"])
+    SND --> HDMIS(["HDMI sound"])
+    DISK --> NVME(["NVMe disk C:, RAM disk A:"])
+    KBD(["USB keyboard and mouse"]) --> USB
+
+    classDef ours fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef dos fill:#dcfce7,stroke:#16a34a,color:#111827
+    classDef prog fill:#ffedd5,stroke:#ea580c,color:#111827
+    classDef hw fill:#e5e7eb,stroke:#6b7280,color:#111827
+    class LIB,TRAP,VID,KEY,SND,DISK,USB ours
+    class FD,FC dos
+    class DOOM,OWN prog
+    class HDMI,HDMIS,NVME,KBD hw
+```
+
+### How it was done, in short
+
+The idea: most of DOS is C code, and C can be compiled for any processor. What ties DOS to a PC is the assembler
+code, the BIOS below it, and 16-bit memory addresses. So those are the parts that were replaced.
+
+1. **A small kernel first.** U-Boot can start a Linux kernel, so ours has the same file header and is
+   started in the same way. It first only printed text on the serial port, handled `ecall` and had a clock.
+2. **FreeDOS on top.** Its C code is used almost as it was (about 300 changed lines); the assembler files got a
+   replacement of about 1000 lines. The
+   hard part was hidden assumptions, such as "an `int` has 16 bits" or "address 0 can be read". One of those
+   destroyed the FAT of a test disk.
+3. **Programs.** The normal compiler for RISC-V makes ELF files; DOS learned to load those. A small C library with the
+   old names (`dos.h`, `conio.h`) made it possible to compile FreeCOM, the command line of FreeDOS.
+4. **Drivers.** The board has no VGA card, Sound Blaster or BIOS. There is a driver for each device that sets the
+   chip up directly, and shows it to programs as the PC did: VGA text and the 320x200 mode of Doom,
+   `INT 16h` keys, `INT 33h` mouse. Linux and U-Boot sources and the specifications told which registers to use.
+5. **Doom.** `doomgeneric` is a version of Doom that needs only a few functions from the system: show a picture, get a
+   key, tell the time. Those call our interrupts. Sound effects and music are mixed by the program itself.
+6. **Testing at each step.** A script loads the new version over the network, types commands on the serial
+   port and checks the answers. A capture device looks at the HDMI picture and listens to the sound. Doom and the USB
+   driver were first tested on a PC, so both worked on the board at the first try.
+
+The details are under [Design](#design), and the mistakes on the way in the [Progress log](#progress-log).
 
 ## Plan
 
