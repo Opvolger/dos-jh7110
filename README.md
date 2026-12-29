@@ -1,0 +1,111 @@
+# DOS for RISC-V on the JH7110 (VisionFive 2 Lite)
+
+> **For a new Claude Code session:** read this whole file first. Check **Current status** and the
+> **Progress log** (newest entry at the bottom). Continue from the first open item in the **Plan**.
+> Update this file *while working* (after each step that succeeds or fails), not only at the end.
+
+## Goal
+
+Run DOS natively, on the bare metal of a StarFive JH7110 board: a RISC-V port of FreeDOS. No Linux
+and **no x86 emulator** (decided by the user). DOS programs are RISC-V programs that we compile
+ourselves. Existing x86 programs do not run, and that includes Windows 3.1: it is closed source
+and cannot be recompiled. (The directory name is from the first idea.)
+
+## Current status
+
+| Part | Status | Notes |
+| --- | --- | --- |
+| Board reachable (serial, power, HDMI capture) | ✅ | see *Working with the board* |
+| Step 1: own kernel, serial text, traps, timer | ✅ | `make test` passes on the board (2026-12-29) |
+| `INT 21h` through `ecall` | ✅ partly | 00 01 02 06 07 08 09 0A 2C 30 40 (stdout/stderr) 4C |
+| FreeDOS sources | ⏳ | submodule on branch `riscv-support`, no RISC-V changes yet |
+| Files, program loader, `COMMAND.COM` | — | steps 2 and 3 |
+| Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
+
+## Plan
+
+1. [x] Stand-alone kernel started by U-Boot: serial console, traps, 18.2 Hz timer, first
+       `INT 21h` functions, a test program in U-mode, reboot.
+2. [ ] FreeDOS core (FAT file system, memory, handles, DOS functions) with a RAM disk: list, read
+       and write files.
+   - [ ] Choose the files to build first: `fatfs.c fatdir.c fattab.c blockio.c dosfns.c memmgr.c`
+   - [ ] `portab.h`: a RISC-V/GCC target; `FAR` empty, `MK_FP`/`FP_SEG`/`FP_OFF` replaced
+   - [ ] Replace the assembler parts (`entry.asm`, `io.asm`, `execrh.asm`, `asmsupt.asm`, ...)
+   - [ ] RAM disk block driver; the image is loaded together with the kernel
+3. [ ] Load RISC-V programs from disk (`INT 21h` 4Bh, PSP), a small C library, FreeCOM as
+       `COMMAND.COM`.
+4. [ ] Disk driver, so files survive a reboot. **NVMe first** (the user allows wiping it, nothing
+       on it needs to be kept), SD card later.
+5. [ ] HDMI text screen and USB keyboard. Register settings for the DC8200 and HDMI PHY can be
+       found through `~/code/linux-drm-jh7110` (GPL code, compatible with this project).
+
+## Design
+
+- **Boot:** OpenSBI and U-Boot from the SPI flash stay as they are. Our kernel has a Linux `Image`
+  header and is started with `booti` at `0x40200000`, in S-mode, on one hart, paging off.
+- **Programs run in U-mode with paging off.** An `ecall` from S-mode goes to OpenSBI, so programs
+  must be in U-mode for `ecall` to reach DOS. Without paging they can still access all memory and
+  devices, as on a PC. A program that crashes is ended with exit code 255.
+- **`INT n` = `ecall` with `a7 = n`.** `a0..a5` = AX BX CX DX SI DI, `a6` = flags on return (bit 0
+  carry, bit 6 zero). Same function numbers as x86 DOS. Pointers are flat 64-bit addresses (DS:DX
+  becomes `a3`).
+- **Internal structures** (PSP, MCB, device headers) get 64-bit pointers and so another layout than
+  on x86. On-disk structures (FAT, BPB, directory entries) must keep their exact layout.
+- **Why FreeDOS, not MS-DOS 4.0** (MIT): MS-DOS 4.0 has ~383,000 lines of assembler, the FreeDOS
+  kernel repository ~20,000, next to ~28,000 lines of C.
+- License: GPL-2.0-or-later, as FreeDOS.
+
+## Project layout
+
+```text
+Makefile          make / make run / make test / make clean (make help)
+kernel/           our kernel: entry.S (boot, traps, U-mode), console.c, trap.c, int21.c, sbi.c,
+                  fdt.c, selftest.c (step 1 test programs)
+freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
+board-tools/      power, serial, U-Boot and HDMI capture tools
+build/ logs/      not in git
+```
+
+## Working with the board
+
+Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` unless noted.
+
+- `make test`: build, load, run and check; ends back at the U-Boot prompt. Under a minute.
+- `make run`: the same without the checks. Then use `picocom -b 115200 /dev/ttyUSB0`.
+- `board-tools/run.py` (new): loads into RAM over TFTP; if that fails over serial with YMODEM (~11 KB/s).
+- `board-tools/uboot.py` (new): `python3 -I board-tools/uboot.py 'cmd1' 'cmd2'`, waits for the prompt.
+- `board-tools/power.sh on|off|state`: after `off` wait **60 s** (a power station buffers).
+- `board-tools/screenshot.sh out.png`: HDMI capture.
+- TFTP: container `tftp` serves this directory, build machine is `192.168.2.34`. Needs
+  `sudo firewall-cmd --add-service=tftp` per session (by the user, never `--permanent`).
+
+## Board facts
+
+- StarFive VisionFive 2 **Lite**, 8 GB RAM at `0x40000000`; OpenSBI uses the first `0x60000` bytes.
+- U-Boot 2026.10 (LibreELEC build) from SPI flash, prompt `StarFive # `, boot hart 4, SBI 3.0.
+- UART0 `0x10000000`: 8250 type, registers 4 bytes apart, 32-bit access. Time base 4 MHz.
+- NVMe: 477 GB, PCI `1ed0:2283`, has an old GPT with 5 partitions. **May be wiped.** Not touched yet.
+- USB: XHCI, with a keyboard and mouse connected (behind two hubs).
+- **Reboot:** SBI SRST hangs (`pmic_ops: cannot read pmic power register`). The kernel uses the
+  JH7110 watchdog instead (`kernel/sbi.c`), which works.
+- Without a network cable U-Boot says `EQOS_DMA_MODE_SWR stuck`: no clock from the PHY, not a fault.
+- `booti` prints two `reserving fdt memory region failed` errors; harmless so far.
+
+## Open questions
+
+- Console input is polled; keys typed while a program computes can be lost after 16 bytes (UART FIFO).
+  Needs the PLIC interrupt later.
+- Not tested in QEMU: `qemu-system-riscv64` is not installed. The kernel is JH7110 only.
+
+## Progress log
+
+- **2026-12-29:** Project started. First idea was Windows 3.1 in an x86 emulator; the user chose a
+  native RISC-V DOS. Compared FreeDOS and MS-DOS 4.0, chose FreeDOS.
+- **2026-12-29:** Step 1 done. First run on the board worked except the reboot (SBI SRST hang);
+  fixed with the watchdog. YMODEM failed at first because pyserial leaves the port non-blocking;
+  `run.py` switches it to blocking for `sb`. `make test`: all checks passed.
+- **2026-12-29:** FreeDOS kernel forked to `Opvolger/freedos-kernel`, branch `riscv-support` pushed
+  (still equal to upstream `4102efc`), added as submodule.
+- **2026-12-29:** Network cable connected: DHCP and ping work in U-Boot. TFTP gets "ICMP destination
+  unreachable" (firewall on the build machine). `run.py` tries TFTP first, then serial.
+- **2026-12-29:** User opened the firewall for TFTP: `make test` passes with loading over the network.
