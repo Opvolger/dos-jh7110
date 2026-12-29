@@ -561,3 +561,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   `-timedemo` and a recording at 1024x768; the menu, changing the size and `quit` only on the PC so far.
 - **2026-12-30:** Quake: old mistakes in id Software's sound code fixed (too long names, damaged WAV files). Tested on the
   PC with damaged files; picture and sound of the demo are unchanged.
+- **2026-12-30:** The user heard that parts of Quake's sound effects were missing. The position in the sound could go back by
+  one sample, because the kernel counts at 48000 Hz and Quake at 44100 Hz; Quake then skipped 0.4 s of every sound. It was
+  not seen on the PC, where the test tool counts exactly. Fixed: recordings of two effects are now equal to the
+  originals over their whole length.
