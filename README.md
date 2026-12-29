@@ -1,7 +1,7 @@
 # DOS for RISC-V on the JH7110 (VisionFive 2 Lite)
 
 FreeDOS, ported to RISC-V, runs on the bare metal of a StarFive VisionFive 2 Lite: HDMI picture and sound,
-USB keyboard and mouse, an NVMe disk as drive C:, and Doom. No Linux and no x86 emulator are involved.
+USB keyboard and mouse, an NVMe disk as drive C:, Doom and Quake. No Linux and no x86 emulator are involved.
 
 **Want to try it? See [Try it yourself](#try-it-yourself).** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
 and the diary of the project. Most of the work was done by Claude Code, with the owner of the board.
@@ -13,7 +13,7 @@ and the diary of the project. Most of the work was done by Claude Code, with the
 ## Goal
 
 Run DOS natively, on the bare metal of a StarFive JH7110 board: a RISC-V port of FreeDOS, with the
-screen, sound, keyboard, mouse and disk of the board, good enough to play Doom and Doom II. No Linux and
+screen, sound, keyboard, mouse and disk of the board, good enough to play Doom, Doom II and Quake. No Linux and
 **no x86 emulator** (decided by the user). DOS programs are RISC-V programs that we compile ourselves;
 existing x86 programs do not run.
 
@@ -27,10 +27,11 @@ existing x86 programs do not run.
 | Step 3a: programs loaded from disk | ✅ | `INT 21h` 4B00h, nested programs, exit codes, floating point |
 | Step 3b: C library and FreeCOM | ✅ | FreeCOM 0.87 is `COMMAND.COM`: batch files, pipes, history, Tab; Ctrl-C works |
 | Step 4: NVMe disk, drive C: | ✅ | 298 MB/s read, 85 MB/s write; files are still right after a reboot |
-| Step 5: screen (HDMI) | ✅ | 80x25 text with 16 colours, 320x200 with 256 colours; checked with the capture device |
+| Step 5: screen (HDMI) | ✅ | 80x25 text; VGA mode 13h; VESA modes from 320x240 to 1280x1024 with 256 colours or true colour, all 60 Hz; checked with the capture device |
 | Step 6: keyboard and mouse (USB) | ✅ | tried by the user in DOS and Doom, also unplugging and plugging in again |
 | Step 7: sound (HDMI) | ✅ | 48 kHz stereo, `INT 66h`, beep; checked with the capture device |
 | Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
+| Step 9: Quake | ✅ | with sound, 320x240 to 1280x1024; `-timedemo demo1`: 65 pictures/s at 640x480, 28 at 1024x768. The controls are not tried on the board yet |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
@@ -118,13 +119,38 @@ doom
 
 `cd \doom2` for Doom II. Ctrl fires, space opens doors, Shift runs; the mouse works too.
 
+### 6. Quake
+
+Quake needs `PAK0.PAK` (shareware) and, for the complete game, `PAK1.PAK`. Give the directory that has `id1` in it:
+
+```bash
+make installquake QUAKE=/path/to/Quake                       # without QUAKE: the Steam version
+make installquake GAMES="id1 hipnotic rogue"                 # also the two mission packs
+make installquake GAMES=none                                 # only a new QUAKE.EXE
+```
+
+On the board: `c:`, `cd \quake`, `quake`. The mission packs: `quake -hipnotic`, `quake -rogue`. The mouse looks around
+(`-nomlook` for walking, as in 1996). It starts in 640x480; choose another size in the menu under *Options*,
+*Video Options*, or with `-width 1024`. Speed of `quake -width W -height H -timedemo demo1`, with sound:
+
+| Size | Pictures per second |
+| --- | --- |
+| 320x240 | 156 |
+| 640x400 | 78 |
+| 640x480 | 65 |
+| 800x600 | 44 |
+| 1024x768 | 28 |
+| 1280x720 | 25 |
+| 1280x1024 | 17 |
+
 ### If something goes wrong
 
 - **Nothing on the serial port:** swap RX and TX, check the ground wire.
 - **`*** TFTP failed`:** the firewall, or the TFTP server serves another directory.
 - **`*** TIMEOUT waiting for b'StarFive # '`:** the scripts can restart the board from the DOS prompt, not from a game. Quit
   the game, or switch the board off and on and start the script at once.
-- **Black HDMI screen:** the kernel only makes 640x480 at 60 Hz. What it found is on the serial port.
+- **Black HDMI screen:** the kernel starts with 640x480 at 60 Hz; what it found is on the serial port. If only a
+  game is black, your screen may not know that size: try another one (`vidtest v` lists them, `vidtest v 105` tests one).
 - **No drive C: in DOS:** only GPT partitions whose name starts with `DOS` are used.
 - **The clock is wrong:** there is no battery clock yet. Use `date` and `time`.
 - **Your own programs:** see *A new program* under *Working with the board*. Old `.EXE` files for a PC do not run.
@@ -166,7 +192,7 @@ flowchart TD
     class DOOM prog
 ```
 
-Grey was already on the board, blue was written for this project, green is FreeDOS and orange is Doom.
+Grey was already on the board, blue was written for this project, green is FreeDOS and orange is Doom. Quake starts in the same way.
 
 ### Who does what while a program runs
 
@@ -225,11 +251,13 @@ code, the BIOS below it, and 16-bit memory addresses. So those are the parts tha
 3. **Programs.** The normal compiler for RISC-V makes ELF files; DOS learned to load those. A small C library with the
    old names (`dos.h`, `conio.h`) made it possible to compile FreeCOM, the command line of FreeDOS.
 4. **Drivers.** The board has no VGA card, Sound Blaster or BIOS. There is a driver for each device that sets the
-   chip up directly, and shows it to programs as the PC did: VGA text and the 320x200 mode of Doom,
+   chip up directly, and shows it to programs as the PC did: VGA text, the 320x200 mode of Doom, the VESA modes,
    `INT 16h` keys, `INT 33h` mouse. Linux and U-Boot sources and the specifications told which registers to use.
 5. **Doom.** `doomgeneric` is a version of Doom that needs only a few functions from the system: show a picture, get a
    key, tell the time. Those call our interrupts. Sound effects and music are mixed by the program itself.
-6. **Testing at each step.** A script loads the new version over the network, types commands on the serial
+6. **Quake.** `quakegeneric` in the same way. Its software renderer draws directly in the picture of the kernel, in
+   every size that the VESA functions offer.
+7. **Testing at each step.** A script loads the new version over the network, types commands on the serial
    port and checks the answers. A capture device looks at the HDMI picture and listens to the sound. Doom and the USB
    driver were first tested on a PC, so both worked on the board at the first try.
 
@@ -254,6 +282,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] HDMI output with a framebuffer (DC8200, HDMI controller and PHY): 640x480 at 60 Hz
    - [x] Text mode 80x25 (mode 3), and the DOS console on it next to the serial port
    - [x] Graphics mode 13h (320x200, 256 colours, palette), at double size
+   - [x] VESA functions (VBE 2.0) with more sizes: the HDMI signal changes to 800x600, 1024x768, 1280x720, 1280x1024
 6. [x] USB keyboard and mouse.
    - [x] USB host controller, hubs and HID boot protocol
    - [x] Keyboard: `INT 16h` and the DOS console, plus key press *and release* events for games
@@ -268,10 +297,16 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
        `rerelease/`. **Never commit WAD files or pictures from the game:** they are not free. They only go
        to `build/` (not in git) and to drive C:. `make installdoom` does that.
 
+9. [x] Quake: `games/quakegeneric`, with sound effects and a choice of the picture size. The user owns it on Steam
+       (`Quake/Id1/PAK0.PAK`, `PAK1.PAK`; the same rule: never commit game data or pictures).
+   - [ ] By hand: play it with the USB keyboard and mouse
+   - [ ] Music, if wanted: it was on the CD, so it is not in the PAK files
+
 ### Sources of the drivers
 
 HDMI: registers from `~/code/linux-drm-jh7110` (see `docs/video-and-sound.md`). USB: written from the
 specifications, with the order of U-Boot's `xhci.c` (GPL-2.0+). Doom: github.com/ozkl/doomgeneric (GPL-2.0).
+Quake: github.com/erysdren/quakegeneric, and the sound mixer from github.com/id-Software/Quake (both GPL-2.0-or-later).
 
 **License:** copying GPL-2.0-only code from Linux makes the combined kernel GPL-2.0-only, instead of
 the GPL-2.0-or-later under *Design*.
@@ -309,13 +344,25 @@ the GPL-2.0-or-later under *Design*.
   moves with relative codes, so the terminal may have more than 25 lines. `INT 16h` turns the escape
   codes of arrow and function keys into scan codes. Bytes from the UART arrive by interrupt in a
   4 KB buffer, so typing ahead works.
-- **HDMI** (`kernel/video.c`): always 640x480; the font is from the kbd package (`kernel/font.c`). The
+- **HDMI** (`kernel/video.c`): 640x480 for text, other signals for the VESA modes; the font is from the kbd package (`kernel/font.c`). The
   display does not see the CPU cache, so the kernel writes through the uncached copy of the RAM
   (address + `0x400000000`). Text is drawn at most 50 times per second: the serial port and the
   programs do not wait for it.
 - **Mode 13h:** there is no VGA memory at A000h. New calls: `INT 10h` AH=F0h returns the address of the
   320x200 picture in AX, AH=F1h shows it (AL=1: at the vertical blank); 1.7 ms per picture.
   AX=1010h, 1012h, 1015h, 1017h set and read the palette; pointers are flat, in DX.
+- **VESA** (VBE 2.0, `INT 10h` AX=4Fxxh): 00h card, 01h mode, 02h set, 03h get, 06h line length (only the normal
+  one), 07h display start (only 0,0; waits for the vertical blank and shows the picture), 08h palette of 6 or 8
+  bits, 09h palette. Memory is always linear; there is no window at A000h.
+  - 256 colours: 100h 640x400, 101h 640x480, 103h 800x600, 105h 1024x768, 107h 1280x1024; our own numbers: 150h
+    320x240 and 151h 1280x720. 32 bits per pixel: 112h, 115h, 118h, 11Bh, and our own 152h 1280x720.
+  - Pointers are flat (ES:DI becomes `a5`). The screen is above 4 GB, so the real address of the picture is the
+    64-bit number at offset 72 of the mode information (or AH=F0h); the field at offset 40 is 0 if it does not fit.
+  - With 256 colours the kernel copies the picture to the screen: at each clock tick (18 times per second), or only
+    when the program asks, once it has used AH=F1h or 4F07h. That takes 2 ms at 640x480, 5 ms at 1024x768
+    and 8.5 ms at 1280x1024. With 32 bits the program writes on the screen itself.
+  - The kernel uses the smallest HDMI signal that the picture fits in, and goes back to 640x480 for text, also when a
+    program crashes.
 - **Keyboard** (`kernel/keyboard.c`): serial and USB keys go to the same `INT 16h`. New calls for games:
   AH=F0h gives the next key event (bits 0-7 scan code, bit 8 extended, bit 9 released, 0 = none) and AH=F2h
   tells if a key is down. A key from the serial terminal counts as released after 0.1 s.
@@ -345,7 +392,7 @@ the GPL-2.0-or-later under *Design*.
   on x86. On-disk structures (FAT, BPB, directory entries) must keep their exact layout.
 - **Why FreeDOS, not MS-DOS 4.0** (MIT): MS-DOS 4.0 has ~383,000 lines of assembler, the FreeDOS
   kernel repository ~20,000, next to ~28,000 lines of C.
-- License: GPL-2.0-or-later, as FreeDOS (`COPYING`). Doom is GPL-2.0.
+- License: GPL-2.0-or-later, as FreeDOS (`COPYING`). Doom is GPL-2.0, Quake GPL-2.0-or-later.
 
 ## Project layout
 
@@ -358,7 +405,8 @@ docs/             designs of the drivers
 freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
 freedos/freecom   submodule: github.com/Opvolger/freecom, branch riscv-support
 games/doomgeneric submodule: github.com/Opvolger/doomgeneric, branch riscv-support
-games/test/       runs DOOM.EXE on the build machine (RISC-V user emulation) and compares every picture
+games/quakegeneric submodule: github.com/Opvolger/quakegeneric, branch riscv-support
+games/test/       runs DOOM.EXE and QUAKE.EXE on the build machine (RISC-V user emulation) and compares every picture of Doom
 tests/            host tests of the keyboard and USB code
 disk/             files that are put on the RAM disk
 lib/              start-up code and C library for programs
@@ -369,7 +417,7 @@ build/ logs/      not in git
 ```
 
 **The forks:** RISC-V changes to FreeDOS go on branch `riscv-support`. Remotes in the submodules:
-`origin` = the fork, `upstream` = FDOS/kernel, FDOS/freecom or ozkl/doomgeneric (push disabled). Other open source code
+`origin` = the fork, `upstream` = FDOS/kernel, FDOS/freecom, ozkl/doomgeneric or erysdren/quakegeneric (push disabled). Other open source code
 may be forked in the same way (decided by the user): keep changes to existing files small, so that
 upstream can be merged.
 
@@ -377,7 +425,8 @@ To push to the forks after a fresh clone, copy your git settings to the submodul
 directories are in `.git/modules/`:
 
 ```bash
-for m in freedos/kernel:freedos-kernel freedos/freecom:freecom games/doomgeneric:doomgeneric; do
+for m in freedos/kernel:freedos-kernel freedos/freecom:freecom games/doomgeneric:doomgeneric \
+         games/quakegeneric:quakegeneric; do
   d=${m%%:*}
   git -C $d config user.email "$(git config user.email)"
   git -C $d config core.sshCommand "$(git config core.sshCommand)"
@@ -396,7 +445,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   driver. `make formatnvme` **erases the whole NVMe disk** and makes one FAT32 partition of 8 GB with
   the name `DOS`; the rest of the disk stays free.
 - `make testvideo`: compares the HDMI output with what it should be (capture device and python3-pillow
-  needed). The pictures are in `build/screen-*.png`.
+  needed). The pictures are in `build/screen-*.png`. `make testvesa` does it for all VESA modes.
 - `make testsound`: records the HDMI sound and checks the tones of `SNDTEST.EXE`.
 - `make testhost`: keyboard and USB code on the build machine, without the board. `make testgames`: all
   demos of Doom and Doom II there; up to 2 pictures per demo differ from a normal PC build (accepted, <1%).
@@ -405,6 +454,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   each change of the kernel or the programs**, else a cold start gives the old version.
 - `make installdoom`: DOS copies Doom and the WAD files from a RAM disk to `C:\DOOM` and `C:\DOOM2`.
   Start: `c:`, `cd \doom`, `doom`. Speed: `doom -timedemo demo1`.
+- `make installquake`: the same for Quake, in `C:\QUAKE`.
 - **Do not make directories on C: with U-Boot's `fatmkdir`:** they get a short name with `~1`.
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
   (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
@@ -504,3 +554,8 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-29:** GitHub repository renamed to `dos-jh7110`.
 - **2026-12-29:** Repository made public, with instructions for others (*Try it yourself*). For that,
   private settings were removed from the history; commit numbers from before have changed.
+- **2026-12-30:** More picture sizes (asked by the user), as real VESA functions. All 12 modes run at 60 Hz and look right
+  on the capture device. First try: wrong sizes on the cable, because the display controller does not take a new
+  size while it runs; it must be stopped first (`1CCC` = 0, commit), as Linux does.
+- **2026-12-30:** Step 9: Quake runs on the board with picture and sound, 65 pictures/s at 640x480. Checked with
+  `-timedemo` and a recording at 1024x768; the menu, changing the size and `quit` only on the PC so far.

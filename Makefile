@@ -120,6 +120,22 @@ build/games/doom/%.o: $(DG)/%.c Makefile
 build/games/doom/opl/%.o: DOOM_CFLAGS += -include $(DG)/opl/opl_compat.h -I$(DG)
 build/games/DOOM.EXE: $(DOOM_OBJ) build/lib/libc.a
 	$(CC) $(PROG_LDFLAGS) -Wl,-z,stack-size=0x100000 -Wl,-u,_start $^ -lgcc -o $@
+# Quake (quakegeneric), in the same way
+QG := games/quakegeneric/source
+QUAKE_SRC := cd_null chase cl_demo cl_input cl_main cl_parse cl_tent cmd common console crc cvar d_edge d_fill \
+	d_init d_modech d_part d_polyse d_scan d_sky d_sprite d_surf d_vars d_zpoint draw host_cmd host in_null \
+	keys mathlib menu model net_loop net_main net_none net_vcr nonintel pr_cmds pr_edict pr_exec r_aclip \
+	r_alias r_bsp r_draw r_edge r_efrag r_light r_main r_misc r_part r_sky r_sprite r_surf r_vars sbar \
+	screen sv_main sv_move sv_phys sv_user view wad world zone quakegeneric
+QUAKE_SRC_DOS := quakegeneric_riscvdos vid_riscvdos sys_riscvdos snd_riscvdos snd_dma snd_mix snd_mem
+QUAKE_OBJ := $(patsubst %,build/games/quake/%.o,$(QUAKE_SRC) $(QUAKE_SRC_DOS))
+QUAKE_CFLAGS := $(filter-out -Wall -Wextra -Werror -Os,$(PROG_CFLAGS)) -O2 -w -fsigned-char -fwrapv \
+	-fno-strict-aliasing -ffp-contract=off -Dnosound=snd_nosound	# nosound() is in conio.h
+build/games/quake/%.o: $(QG)/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(QUAKE_CFLAGS) -c $< -o $@
+build/games/QUAKE.EXE: $(QUAKE_OBJ) build/lib/libc.a
+	$(CC) $(PROG_LDFLAGS) -Wl,-z,stack-size=0x200000 -Wl,-u,_start $^ -lgcc -o $@
 # Tools for this computer that test the games without the board, see games/test/
 build/games/dosrun: games/test/dosrun.c lib/include/dos.h
 	@mkdir -p $(@D)
@@ -131,7 +147,7 @@ build/games/host: games/test/host.c $(wildcard $(DG)/*.[ch])
 		$(patsubst %,$(DG)/%.c,$(filter-out %_riscvdos,$(DOOM_SRC)) i_endoom) $< -lm -o $@
 testgames: games build/games/dosrun build/games/host	## compare Doom demos with a build for this computer
 	games/test/test.sh
-games: build/games/DOOM.EXE	## build the games, in build/games/
+games: build/games/DOOM.EXE build/games/QUAKE.EXE	## build the games, in build/games/
 run: all			## load and run on the board (at the U-Boot prompt)
 	python3 -I board-tools/run.py build/kernel.img build/disk.img
 test: all			## run the tests on the board and check the disk image
@@ -146,6 +162,8 @@ testnvme: all			## test drive C: on the NVMe disk, with a reboot
 	python3 -I board-tools/run.py --test-nvme build/kernel.img build/disk.img
 testvideo: all			## check the HDMI picture with the capture device
 	python3 board-tools/run.py --test-video build/kernel.img build/disk.img
+testvesa: all			## the same for all VESA modes
+	python3 board-tools/run.py --test-vesa build/kernel.img build/disk.img
 formatnvme: all			## ERASE the NVMe disk and make drive C: on it
 	python3 -I board-tools/run.py --format-nvme build/kernel.img build/disk.img
 # The WAD files are not free: they only go to build/, which is not in git. Files that do not exist are skipped
@@ -154,6 +172,11 @@ WADS ?= $(STEAM)/Ultimate\ Doom/base/DOOM.WAD $(STEAM)/Doom\ 2/base/DOOM2.WAD
 installdoom: build/kernel.img build/games/DOOM.EXE $(PROGRAMS)	## copy Doom and WAD files to C: (WADS="file.wad ...")
 	board-tools/mkdoom.sh build/doom.img build/games/DOOM.EXE $(WADS)
 	python3 -I board-tools/run.py --install build/kernel.img build/doom.img
+QUAKE ?= $(STEAM)/Quake
+GAMES ?= id1
+installquake: build/kernel.img build/games/QUAKE.EXE $(PROGRAMS)	## copy Quake to C:\QUAKE (QUAKE=directory GAMES="id1 hipnotic rogue", or none)
+	board-tools/mkquake.sh build/quake.img build/games/QUAKE.EXE "$(QUAKE)" $(GAMES)
+	python3 -I board-tools/run.py --install build/kernel.img build/quake.img
 testhost:			## test the keyboard and USB code on the build machine
 	tests/run.sh
 testsound: all			## test the HDMI sound with the capture device
@@ -171,5 +194,5 @@ clean:				## remove build/
 	rm -rf build
 help:
 	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
-.PHONY: all games testgames run test test16 test32 testnvme testvideo testsound testhost formatnvme installdos installdoom clean help
--include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)
+.PHONY: all games testgames run test test16 test32 testnvme testvideo testvesa testsound testhost formatnvme installdos installdoom installquake clean help
+-include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(QUAKE_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)

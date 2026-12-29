@@ -58,10 +58,12 @@ void int33(struct frame *f);
 /* video.c: the HDMI screen */
 void video_init(void);
 void video_text(const uint16_t *cells, int cursor, int mouse);
-void video_mode(int graphics, int keep);
-int video_graphics(void);
+int video_mode(int nr, int keep);
+int video_graphics(void);	/* number of the graphics mode, or 0 */
+void video_tick(void);
 int video_works(void);
 int video_int10(struct frame *f);
+void sound_clock(uint32_t khz, int lines);
 extern const uint8_t font[256][16];
 
 /* sound.c */

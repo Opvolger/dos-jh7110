@@ -8,7 +8,7 @@
  *   qemu-riscv64-static dosrun [options] PROGRAM.EXE [arguments]
  *     -d dir      directory that is the current directory of DOS (default: .)
  *     -o dir      where frames.txt, *.raw and sound.pcm (16 bit, stereo) go; without it nothing is written
- *     -f a-b/n    write frames a to b, every n-th, as raw files (768 bytes palette + 64000 pixels)
+ *     -f a-b/n    write frames a to b, every n-th, as raw files (768 bytes palette + the pixels)
  *     -k file     key events, lines of "frame code": the code (hex) of INT 16h AH=F0h
  *     -m n        stop after n frames
  *     -r          real time; default is a clock that only moves with frames (1/35 s) and waiting
@@ -88,8 +88,8 @@ static const char *dir = ".", *out;
 static ul first = 1, last = 0, step = 1, max_frames = ~0ul;
 static int real_time, verbose, zeros, frames_fd = -1, sound_fd = -1;
 static ul vtime = 1000000, frame;		/* microseconds; frames shown */
-static uint8_t screen[64000] __attribute__((aligned(16))), palette[768];
-static int mode = 3;
+static uint8_t screen[1280 * 1024] __attribute__((aligned(16))), palette[768];
+static int mode = 3, width = 320, lines = 200;
 static uint8_t cells[25][80][2];
 static int cx, cy;
 static struct { ul frame; unsigned code; } keys[4096];
@@ -176,7 +176,7 @@ static void show(void)
 	if (frames_fd >= 0) {
 		for (int i = 0; i < 768; i++)
 			k = (k ^ palette[i]) * 1099511628211ul;
-		for (int i = 0; i < 64000; i++)
+		for (int i = 0; i < width * lines; i++)
 			h = (h ^ screen[i]) * 1099511628211ul;
 		p = add_num(b, frame, 10, 0);
 		p = add_num(add(p, " "), k, 16, 16);
@@ -188,7 +188,7 @@ static void show(void)
 		add(add_num(add(add(b, out), "/f"), frame, 10, 6), ".raw");
 		fd = l_open(b, L_WRONLY | L_CREAT | L_TRUNC);
 		l_write(fd, palette, 768);
-		l_write(fd, screen, 64000);
+		l_write(fd, screen, width * lines);
 		l_close(fd);
 	}
 	if (frame >= max_frames) {
@@ -333,13 +333,61 @@ static void int21(struct sigregs *r)
 	l_exit(98);
 }
 
+/* the part of kernel/video.c with 256 colours */
+static int vesa(struct sigregs *r, int al)
+{
+	static uint16_t modes[][3] = {
+		{ 0x150, 320, 240 }, { 0x100, 640, 400 }, { 0x101, 640, 480 }, { 0x103, 800, 600 },
+		{ 0x105, 1024, 768 }, { 0x151, 1280, 720 }, { 0x107, 1280, 1024 }, { 0xffff, 0, 0 },
+	}, list[8];
+	uint8_t *p = (uint8_t *)r->a5;
+	unsigned nr = (al == 1 ? r->a2 : r->a1) & 0x1ff, i;
+
+	for (i = 0; i < 8; i++)
+		list[i] = modes[i][0];
+	switch (al) {
+	case 0x00:
+		memset(p, 0, 512);
+		memcpy(p, "VESA\0\2", 6);
+		*(uint32_t *)(p + 14) = (ul)list;
+		return 1;
+	case 0x01:
+	case 0x02:
+		for (i = 0; list[i] != nr; i++)
+			if (list[i] == 0xffff)
+				return 0;
+		if (al == 0x02) {
+			mode = nr, width = modes[i][1], lines = modes[i][2];
+			memset(screen, 0, sizeof(screen));
+			return 1;
+		}
+		memset(p, 0, 256);
+		*(uint16_t *)p = 0xfb;
+		*(uint16_t *)(p + 16) = *(uint16_t *)(p + 18) = modes[i][1];
+		*(uint16_t *)(p + 20) = modes[i][2];
+		p[25] = 8, p[27] = 4;
+		*(ul *)(p + 72) = (ul)screen;
+		return 1;
+	case 0x08:
+		return (r->a1 & 0xffff) == 0x800;
+	case 0x09:
+		if (r->a1 & 0x7f || r->a2 + r->a3 > 256)
+			return 0;
+		for (i = 0; i < r->a2; i++)		/* B G R 0 of 8 bits; frames have R G B of 6 bits */
+			for (int c = 0; c < 3; c++)
+				palette[(r->a3 + i) * 3 + c] = p[4 * i + 2 - c] >> 2;
+		return 1;
+	}
+	return 0;
+}
+
 static void int10(struct sigregs *r)
 {
 	unsigned ah = r->a0 >> 8 & 0xff, al = r->a0 & 0xff;
 
 	switch (ah) {
 	case 0x00:
-		mode = al;
+		mode = al, width = 320, lines = 200;
 		if (al == 0x13) memset(screen, 0, sizeof(screen));
 		return;
 	case 0x03: r->a3 = cy << 8 | cx; return;
@@ -357,8 +405,9 @@ static void int10(struct sigregs *r)
 		}
 		return;
 	case 0xf0: r->a0 = (ul)screen; return;
+	case 0x4f: r->a0 = vesa(r, al) ? 0x004f : 0x014f; return;
 	case 0xf1:
-		if (mode != 0x13) die("frame shown outside mode 13h", "");
+		if (mode == 3) die("frame shown in text mode", "");
 		show();
 		return;
 	}

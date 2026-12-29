@@ -1,5 +1,5 @@
 """Load the kernel and a disk image into RAM (TFTP, or serial YMODEM if that fails) and start it.
-usage: run.py [--test | --test-nvme | --test-video | --test-sound | --install | --format-nvme] build/kernel.img build/disk.img
+usage: run.py [--test | --test-nvme | --test-video | --test-vesa | --test-sound | --install | --format-nvme] build/kernel.img build/disk.img
 Only --format-nvme writes to the NVMe disk from here: it ERASES the disk and makes one FAT32
 partition "DOS" of 8 GB, drive C:. TFTP serves the project root (TFTP_SERVER overrides
 the address). The board must be in DOS, at the U-Boot prompt, or booting (autoboot is interrupted).
@@ -8,7 +8,7 @@ FAT driver gives a new directory a short name with ~1, the only name that DOS se
 --test: run the self test and some shell commands, then apply the changed sectors to a copy of the
 image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at the U-Boot prompt.
 --test-nvme: write files to C:, reboot, check them in DOS and in U-Boot.
---test-video: check the HDMI picture with the capture device.
+--test-video, --test-vesa: check the HDMI picture with the capture device.
 --test-sound: record the HDMI sound with the capture device and check the tones of SNDTEST.EXE."""
 import datetime, os, re, socket, subprocess, sys, time, zlib
 import serial
@@ -116,7 +116,8 @@ if '--format-nvme' in args:
     format_nvme()
     sys.exit(0)
 boot()
-extra = {'--test-nvme': 'test_nvme', '--test-video': 'test_video', '--test-sound': 'test_sound', '--install': 'install'}
+extra = {'--test-nvme': 'test_nvme', '--test-video': 'test_video', '--test-vesa': 'test_vesa',
+          '--test-sound': 'test_sound', '--install': 'install'}
 extra = [f for o, f in extra.items() if o in args]
 if not test and not extra: sys.exit(0)
 
@@ -147,11 +148,14 @@ def dos(line, *expect, t=15, keys=None):
     out += prompt(t)
     for e in expect: check(e.encode() in out, f'{line}: {e}')
     return out
-def test_video():
+def test_vesa():
+    test_video(True)
+
+def test_video(vesa=False):
     """compare what the HDMI capture device sees with what should be on the screen"""
     from PIL import Image
-    def grab(name):
-        time.sleep(1)
+    def grab(name, seconds=1):
+        time.sleep(seconds)
         png = f'build/screen-{name}.png'
         subprocess.run(['board-tools/screenshot.sh', png], check=True, stdout=subprocess.DEVNULL)
         im = Image.open(png).convert('RGB')	# stretched, and one line lower; take the middle of each pixel
@@ -171,25 +175,47 @@ def test_video():
                     wrong += on != bool(font[c][y] >> (7 - x) & 1)
         check(wrong < len(text) * 128 * 0.05, f'text on the screen: {text} ({wrong} pixels)')
     prompt(30)
-    dos('cls')
-    dos('dir /b *.txt')
-    im = grab('dir')
-    text_is(im, 0, 0, 'A:\\>dir /b *.txt')
-    text_is(im, 1, 0, 'README.TXT')
-    type_line('vidtest t'); wait(b'normal', 10, quiet=True)
-    im = grab('text')
-    text_is(im, 24, 20, 'normal')
-    near(im, 3 * 3 * 8 + 8, 40 + 11 * 16 + 1, (0, 170, 0), 'green background')
-    s.write(b' '); prompt(5)
-    type_line('vidtest g')
-    out = wait(b'blank: ', 20) + wait(b'us each', 5)
-    us = [int(v) for v in re.findall(rb'(\d+) us each', out)]
-    check(us[0] < 10000 and 16000 < us[1] < 17400, f'speed {us}')
-    im = grab('graphics')
-    for x, y, c in ((60, 60, (0, 0, 170)), (340, 60, (85, 85, 85)), (300, 430, (255, 129, 0)), (0, 200, (255, 255, 255)),
-                    (639, 200, (255, 255, 255)), (300, 20, (0, 0, 0))):
-        near(im, x, y, c, f'mode 13h at {x},{y}')
-    s.write(b' '); prompt(5)
+    if vesa:
+        out = dos('vidtest v').decode('latin1')
+        modes = re.findall(r'(1\w\w)h +(\d+) x +(\d+) +(\d+) bits', out)
+        check(len(modes) == 12, 'list of VESA modes')
+        for nr, w, h, bits in modes:
+            type_line('vidtest v ' + nr)
+            out = wait(b'blank: ', 20) + wait(b'us each', 5)
+            us = int(re.findall(rb'(\d+) us each', out)[-1])
+            check(16000 < us < 17400, f'mode {nr}: {us} us per picture')
+            im = grab(nr, 2)			# the capture device needs a moment for a new signal
+            top = 40 if h == '400' else 0		# in the middle of 640x480
+            high = 480 - 2 * top
+            for y in range(8):
+                for x in range(8):
+                    near(im, x * 80 + 40, top + (y + 0.5) * high / 8, (x * 36, y * 36, 128), f'mode {nr}, block {x},{y}')
+            for x, y in ((3, 240), (636, 240), (320, top + 3), (320, 479 - top - 3)):
+                near(im, x, y, (255, 255, 255), f'mode {nr}, border {x},{y}')
+            s.write(b' '); prompt(5)
+        dos('dir /b *.txt')
+        im = grab('again', 2)
+        text_is(im, 1, 0, 'README.TXT')
+    else:
+        dos('cls')
+        dos('dir /b *.txt')
+        im = grab('dir')
+        text_is(im, 0, 0, 'A:\\>dir /b *.txt')
+        text_is(im, 1, 0, 'README.TXT')
+        type_line('vidtest t'); wait(b'normal', 10, quiet=True)
+        im = grab('text')
+        text_is(im, 24, 20, 'normal')
+        near(im, 3 * 3 * 8 + 8, 40 + 11 * 16 + 1, (0, 170, 0), 'green background')
+        s.write(b' '); prompt(5)
+        type_line('vidtest g')
+        out = wait(b'blank: ', 20) + wait(b'us each', 5)
+        us = [int(v) for v in re.findall(rb'(\d+) us each', out)]
+        check(us[0] < 10000 and 16000 < us[1] < 17400, f'speed {us}')
+        im = grab('graphics')
+        for x, y, c in ((60, 60, (0, 0, 170)), (340, 60, (85, 85, 85)), (300, 430, (255, 129, 0)), (0, 200, (255, 255, 255)),
+                        (639, 200, (255, 255, 255)), (300, 20, (0, 0, 0))):
+            near(im, x, y, c, f'mode 13h at {x},{y}')
+        s.write(b' '); prompt(5)
     type_line('reboot')
     to_prompt(60)
 
@@ -220,11 +246,13 @@ def test_sound():
 
 def install():
     out = subprocess.run(['mdir', '-/', '-b', '-i', disk, '::'], capture_output=True, text=True, check=True).stdout
-    files = [f[3:] for f in out.split() if f.count('/') == 2 and f[-1] != '/']	# DIR/NAME
+    files = [f[3:] for f in out.split() if f.count('/') > 1 and f[-1] != '/']	# DIR/NAME or DIR/DIR/NAME
+    dirs = [f[3:-1] for f in out.split() if f.count('/') > 1 and f[-1] == '/']
     prompt(30)
-    for d in sorted({f.split('/')[0] for f in files}):
+    for d in sorted(dirs):
+        copy, d = any(os.path.dirname(f) == d for f in files), d.replace('/', '\\')
         dos(f'if not exist c:\\{d}\\nul md c:\\{d}')
-        dos(f'copy /y a:\\{d}\\*.* c:\\{d}', '=>', t=60)
+        if copy: dos(f'copy /y a:\\{d}\\*.* c:\\{d}', '=>', t=60)
         dos(f'dir c:\\{d}')
     type_line('reboot')
     to_prompt(60)

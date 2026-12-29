@@ -123,19 +123,24 @@ void sound_tick(void)
 		service();
 }
 
-static void hdmi_sound(void)
+/* khz, lines: the pixel clock and the height of the HDMI signal */
+static void hdmi_sound(uint32_t khz, int lines)
 {
-	static const uint8_t avi[] = { 0x82, 0x02, 0x0d, 0x46, 0x10, 0x18, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	/* byte 5: 4:3 or 16:9; byte 7: the number of the mode, 0 = a computer mode; byte 3 makes the sum 0 */
+	uint8_t avi[17] = { 0x82, 0x02, 0x0d, 0, 0x10, lines == 720 ? 0x28 : 0x18, 0, lines == 480 ? 1 : lines == 720 ? 4 : 0 };
 	static const uint8_t audio[] = { 0x84, 0x01, 0x0a, 0x70, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 	volatile uint32_t *hdmi = (volatile uint32_t *)0x29590000;
 
+	for (int i = 0; i < 8; i++)
+		if (i != 3)
+			avi[3] -= avi[i];
 	hdmi[0x05] = 2;				/* no sound while we change it */
 	hdmi[0x35] = 0x81;			/* from I2S, our own CTS */
 	hdmi[0x37] = 2;				/* 48 kHz */
 	hdmi[0x38] = 4;
 	hdmi[0x39] = 0;
 	hdmi[0x3f] = 0, hdmi[0x40] = 0x18, hdmi[0x41] = 0;	/* N = 6144 */
-	hdmi[0x45] = 0, hdmi[0x46] = 0x62, hdmi[0x47] = 0x70;	/* CTS = 25200 */
+	hdmi[0x45] = khz >> 16, hdmi[0x46] = khz >> 8 & 0xff, hdmi[0x47] = khz & 0xff;	/* CTS */
 	hdmi[0x52] = 2;				/* HDMI instead of DVI */
 	hdmi[0x9f] = 6;
 	for (unsigned i = 0; i < sizeof(avi); i++)
@@ -144,6 +149,13 @@ static void hdmi_sound(void)
 	for (unsigned i = 0; i < sizeof(audio); i++)
 		hdmi[0xa0 + i] = audio[i];
 	hdmi[0x05] = 0;
+}
+
+/* the HDMI signal has changed */
+void sound_clock(uint32_t khz, int lines)
+{
+	if (running)
+		hdmi_sound(khz, lines);
 }
 
 /* after video_init */
@@ -195,7 +207,7 @@ void sound_init(void)
 	DMA[0x10 / 4] = 3;
 	dma_start(0);
 	I2S[0x0c / 4] = 1;			/* clock on */
-	hdmi_sound();
+	hdmi_sound(25200, 480);
 	running = 1;
 	irq_enable(DMA_IRQ);
 	kprintf("Sound: HDMI, 48 kHz\n");

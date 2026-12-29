@@ -204,7 +204,7 @@ void trap(struct frame *f)
 	}
 
 	if (video_graphics())
-		video_mode(0, 0);
+		video_mode(3, 0);
 	kprintf("\n%s: %s (scause %lx) at %lx, address %lx\n",
 		from_user ? "Program error" : "KERNEL PANIC",
 		f->scause < sizeof(causes) / sizeof(*causes) ? causes[f->scause] : "trap",

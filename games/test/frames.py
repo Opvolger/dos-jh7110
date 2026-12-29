@@ -10,7 +10,9 @@ import sys
 def picture(name):
     from PIL import Image
     data = open(name, "rb").read()
-    im = Image.frombytes("P", (320, 200), data[768:])
+    size = {w * h: (w, h) for w, h in ((320, 200), (320, 240), (640, 400), (640, 480), (800, 600), (1024, 768),
+                                       (1280, 720), (1280, 1024))}[len(data) - 768]
+    im = Image.frombytes("P", size, data[768:])
     im.putpalette([v << 2 | v >> 4 for v in data[:768]])
     return im.convert("RGB")
 
@@ -18,9 +20,10 @@ def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "png":
         from PIL import Image
         names, cols = sorted(glob.glob(sys.argv[2] + "/*.raw")), int((sys.argv + ["4"])[4])
-        sheet = Image.new("RGB", (cols * 324, -(-len(names) // cols) * 204), "white")
+        w, h = (v + 4 for v in picture(names[0]).size)
+        sheet = Image.new("RGB", (cols * w, -(-len(names) // cols) * h), "white")
         for i, n in enumerate(names):
-            sheet.paste(picture(n), (i % cols * 324, i // cols * 204))
+            sheet.paste(picture(n), (i % cols * w, i // cols * h))
         sheet.save(sys.argv[3])
         print(len(names), "frames:", " ".join(n[-10:-4] for n in names))
         return 0

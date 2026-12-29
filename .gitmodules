@@ -10,3 +10,7 @@
 	path = games/doomgeneric
 	url = https://github.com/Opvolger/doomgeneric.git
 	branch = riscv-support
+[submodule "games/quakegeneric"]
+	path = games/quakegeneric
+	url = https://github.com/Opvolger/quakegeneric.git
+	branch = riscv-support

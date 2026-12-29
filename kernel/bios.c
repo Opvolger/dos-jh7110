@@ -40,6 +40,7 @@ void screen_idle(void)
 
 void screen_tick(void)
 {
+	video_tick();
 	if (stale || !(bios_ticks & 3))
 		screen_update(1);
 }
@@ -287,7 +288,7 @@ void int10(struct frame *f)
 	case 0x00:		/* set mode: 80x25 text, or 13h; bit 7 = do not clear */
 		pen = NORMAL;
 		cx = cy = 0;
-		video_mode((al & 0x7f) == 0x13, al >> 7);
+		video_mode((al & 0x7f) == 0x13 ? 0x13 : 3, al >> 7);
 		if (al < 0x80 && (al & 0x7f) != 0x13)
 			clear_screen(NORMAL);
 		break;
@@ -331,7 +332,7 @@ void int10(struct frame *f)
 		put(al);
 		break;
 	case 0x0f:
-		f->a0 = video_graphics() ? 40 << 8 | 0x13 : COLS << 8 | 3;
+		f->a0 = video_graphics() ? 40 << 8 | (video_graphics() & 0x7f) : COLS << 8 | 3;
 		f->a1 = bl;
 		break;
 	default:

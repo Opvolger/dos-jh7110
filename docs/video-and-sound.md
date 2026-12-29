@@ -259,6 +259,19 @@ Programs are recompiled, so real VGA ports and `A000:0000` are not needed. Propo
 | INT 10h AH=F0h (new) | returns the address of the 320x200 buffer in A0 |
 | INT 10h AH=F1h (new) | show the buffer; with AL=1 wait for the vertical blank first |
 
+**Built (2026-12-30):** this, and the VESA functions for other sizes; see *Design* in the README. HDMI signals, all 60 Hz:
+
+| Signal | Clock | Horizontal: porch, sync, porch | Vertical | Sync | PHY `1A1`-`1A6` |
+|---|---|---|---|---|---|
+| 640x480 | 25.2 MHz | 16, 96, 48 | 10, 2, 33 | negative | 01 40 64 2F 6C 64, fraction CC CC CD |
+| 800x600 | 40 MHz | 40, 128, 88 | 1, 4, 23 | positive | 01 70 50 2A 4C 42 |
+| 1024x768 | 65 MHz | 24, 136, 160 | 3, 6, 29 | negative | 01 70 82 2A 0C 42 |
+| 1280x720 | 74.25 MHz | 110, 40, 220 | 5, 5, 20 | positive | 01 70 63 1A 41 64 |
+| 1280x1024 | 108 MHz | 48, 112, 248 | 1, 3, 38 | positive | 01 70 5A 30 05 42 |
+
+PHY `1AB`-`1AD`: 01 50 0D for 640x480, 01 14 01 for the others. [V] To change the signal, stop the controller first
+(`1CCC` = 0, `2518` = 1, wait one picture): while it runs it ignores new sizes. The sound needs a new CTS (= clock in kHz).
+
 - The kernel converts through a table of 256 32-bit colours and doubles each pixel to 640x400. That is 256000 writes per frame, to uncached
   memory; write 64 bits (two pixels) at a time, so 128000. [A] Fast enough for the 35 frames per second of Doom; measure it.
 - [V] Vertical blank: `DC8200+0x10` bit 0, enabled with `+0x14` bit 0, irq 95. Polling `+0x10` is enough.
