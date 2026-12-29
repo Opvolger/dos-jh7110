@@ -24,10 +24,6 @@ _Static_assert(sizeof(struct frame) == 288, "entry.S FRAME");
 void *memcpy(void *d, const void *s, size_t n);
 void *memset(void *d, int c, size_t n);
 
-/* entry.S */
-long run_user(void (*entry)(void), void *user_sp);
-_Noreturn void user_exit(long code);
-
 /* console.c */
 void con_putc(int c);
 int con_poll(void);		/* next key, or -1 */
@@ -50,11 +46,6 @@ int fdt_scan(const void *fdt, struct bootinfo *bi);
 /* ramdisk.c */
 int ramdisk_init(uint64_t start, uint64_t end);	/* returns the number of disks */
 void ramdisk_dump_changes(void);
-
-/* user.c: programs that are part of the kernel */
-void shell(void);
-void selftest(void);
-void crashtest(void);
 
 /* trap.c */
 #define TICKS_PER_DAY 0x1800B0

@@ -41,12 +41,6 @@ static void int21(struct frame *f)
 	f->t0 = r[R_DS], f->t1 = r[R_ES];
 }
 
-static _Noreturn void abort_program(void)
-{
-	dos_abort();
-	user_exit(255);
-}
-
 void trap(struct frame *f)
 {
 	int from_user = !(f->sstatus & SSTATUS_SPP);
@@ -64,12 +58,17 @@ void trap(struct frame *f)
 			int21(f);
 			return;
 		}
+		if (f->a7 == 0x1a && (f->a0 >> 8 & 0xff) == 0) {	/* get the timer ticks */
+			f->a0 = 0;
+			f->a2 = bios_ticks >> 16, f->a3 = bios_ticks & 0xffff;
+			return;
+		}
 		if (f->a7 == 0x20) {	/* same as function 00h */
 			f->a0 = 0;
 			int21(f);
 		}
 		kprintf("\nUnsupported INT %02lxh\n", f->a7);
-		abort_program();
+		dos_abort();
 	}
 
 	kprintf("\n%s: %s (scause %lx) at %lx, address %lx\n",
@@ -79,7 +78,7 @@ void trap(struct frame *f)
 	kprintf("ra %lx sp %lx a0 %lx a1 %lx a2 %lx a3 %lx a7 %lx\n",
 		f->ra, f->sp, f->a0, f->a1, f->a2, f->a3, f->a7);
 	if (from_user)
-		abort_program();
+		dos_abort();
 	kprintf("Press a key to reboot\n");
 	while (con_poll() < 0)
 		;

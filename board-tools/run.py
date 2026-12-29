@@ -72,17 +72,18 @@ if not test: sys.exit(0)
 
 def check(ok, what):
     if not ok: bad.append(what)
-out = wait(b':\\>', 60)
-check(b'\r\n0 failures' in out and b'FAIL' not in out, 'self test')
-check(b'Self test ended, exit code 0' in out, 'self test exit code')
-check(b'illegal instruction' in out and b'Crash test ended, exit code 255' in out, 'crash test')
+wait(b'A:\\>', 60)
 
-def dos(line, *expect):
+def dos(line, *expect, t=10):
     type_line(line)
     wait(b'\r\n', 5)
-    out = wait(b'A:\\', 10)	# the prompt is A:\DIR>, but '>' alone is also in <DIR>
+    out = wait(b'A:\\', t)	# the prompt is A:\DIR>, but '>' alone is also in <DIR>
     wait(b'>', 5)
     for e in expect: check(e.encode() in out, f'{line}: {e}')
+    return out
+out = dos('test', '\r\n0 failures', t=60)
+check(b'FAIL' not in out, 'self test')
+dos('crash', 'illegal instruction', 'Exit code 255')
 dos('ver', 'DOS version 7.10')
 dos('time', f'{now:%Y-%m-%d}')
 dos('dir', 'README.TXT', 'TEST1.DAT', f'{now:%Y-%m-%d}', 'bytes free')

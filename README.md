@@ -18,7 +18,8 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | Board reachable (serial, power, HDMI capture) | ✅ | see *Working with the board* |
 | Step 1: own kernel, serial text, traps, timer | ✅ | `make test` passes on the board (2026-12-29) |
 | Step 2: FreeDOS core on a RAM disk | ✅ | files, directories, memory, handles; FAT12, FAT16 and FAT32 |
-| Program loader, C library, `COMMAND.COM` | — | step 3, next. Until then a small shell is built into the kernel |
+| Step 3a: programs loaded from disk | ✅ | `INT 21h` 4B00h, nested programs, exit codes, floating point |
+| Step 3b: C library and FreeCOM | ⏳ next | `COMMAND.COM` is now a small temporary shell (`programs/command.c`) |
 | Disk driver, HDMI text, USB keyboard | — | steps 4 and 5 |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
@@ -28,8 +29,13 @@ and cannot be recompiled. (The directory name is from the first idea.)
        `INT 21h` functions, a test program in U-mode, reboot.
 2. [x] FreeDOS core (FAT file system, memory, handles, DOS functions) with a RAM disk: list, read
        and write files.
-3. [ ] Load RISC-V programs from disk (`INT 21h` 4Bh, PSP), a small C library, FreeCOM as
-       `COMMAND.COM`. Starts with `task.c` (not built yet; `DosExec` and `new_psp` are stubs).
+3. [ ] Programs.
+   - [x] Load RISC-V programs from disk (`INT 21h` 4Bh, PSP, environment, 4Dh)
+   - [ ] C library in `lib/`: only the start-up code and the `mem*` functions exist. FreeCOM needs
+         stdio, string, ctype, stdlib, `dos.h`, `io.h`, `dir.h`, `conio.h`, `setjmp`
+   - [ ] FreeCOM (github.com/FDOS/freecom, ~35,000 lines of C) as `COMMAND.COM`. It has GCC support
+         and an `__LP64__` type already. x86 code to replace: `shell/cswap*`, `kswap.c`,
+         `loadhigh.c`, `lib/lfnfuncs.c`, `lib/lowexec.asm`, `suppl/p-gcc.h`, the other `.asm` files
 4. [ ] Disk driver, so files survive a reboot. **NVMe first** (the user allows wiping it, nothing
        on it needs to be kept), SD card later.
 5. [ ] HDMI text screen and USB keyboard. Register settings for the DC8200 and HDMI PHY can be
@@ -54,7 +60,15 @@ and cannot be recompiled. (The directory name is from the first idea.)
 - **FreeDOS changes:** the RISC-V code is in `freedos/kernel/kernel/riscv/` (it replaces the
   assembler files, `main.c`, `config.c` and `dsk.c`). Existing C files change as little as possible,
   mostly through macros in `hdr/portab.h`.
-- **Not there yet:** INT 24h always answers "fail"; no INT 28h and INT 2Fh.
+- **Programs** are 64-bit RISC-V ELF files (`-static-pie`, relocated by DOS) with the usual names
+  `.EXE` and `.COM`; the extension does not matter. Other files, such as x86 programs, give error
+  11. DOS allocates one block: PSP, image, stack (size: linker option `-z stack-size`). More memory
+  comes from function 48h. Start: `a0` = address of the PSP (layout in `lib/include/dos.h`), `sp` =
+  end of the block, U-mode, FPU on. The EXEC parameter block has 4 unused bytes after the
+  environment segment, so that its pointers are aligned (`hdr/process.h`). The loader is
+  `kernel/riscv/exec.c`, the counterpart of `task.c`.
+- `INT 1Ah` function 0 gives the timer ticks in CX:DX. `INT 20h` ends a program.
+- **Not there yet:** `INT 21h` 4B01h and 4B03h (load without running, overlays); INT 24h always answers "fail"; no INT 28h and INT 2Fh.
 - **Internal structures** (PSP, MCB, device headers) get 64-bit pointers and so another layout than
   on x86. On-disk structures (FAT, BPB, directory entries) must keep their exact layout.
 - **Why FreeDOS, not MS-DOS 4.0** (MIT): MS-DOS 4.0 has ~383,000 lines of assembler, the FreeDOS
@@ -66,9 +80,11 @@ and cannot be recompiled. (The directory name is from the first idea.)
 ```text
 Makefile          make / make run / make test / make clean (make help)
 kernel/           our kernel: entry.S (boot, traps, U-mode), console.c, trap.c (INT 21h entry), sbi.c,
-                  fdt.c, ramdisk.c, user.c (built-in shell and self test, run in U-mode)
+                  fdt.c, ramdisk.c
 freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
 disk/             files that are put on the RAM disk
+lib/              start-up code and C library for programs
+programs/         command.c (COMMAND.COM), test.c (TEST.EXE), crash.c (CRASH.EXE)
 board-tools/      power, serial, U-Boot and HDMI capture tools
 build/ logs/      not in git
 ```
@@ -94,8 +110,11 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
   (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
 - **Board silent, no U-Boot prompt?** If a test is stopped while the board reboots, nobody stops the
-  autoboot and U-Boot starts LibreELEC, which prints nothing on serial. Use `power-cycle.sh`.
+  autoboot and U-Boot starts LibreELEC, which prints nothing on serial. Use
+  `board-tools/power-cycle.sh && make test`: the test must start right after power-on.
   Give `make test` 100 s: sending the changed sectors back takes up to 30 s.
+- **A new program:** put `name.c` with a `main()` in `programs/`, add it to `PROGRAMS` and with
+  `$(eval $(call program,NAME.EXE,name))` in the `Makefile`; it is then on drive A:.
 - `make run`: the same without the checks. Then use `picocom -b 115200 /dev/ttyUSB0`.
 - `board-tools/run.py` (new): loads into RAM over TFTP; if that fails over serial with YMODEM (~11 KB/s).
 - `board-tools/uboot.py` (new): `python3 -I board-tools/uboot.py 'cmd1' 'cmd2'`, waits for the prompt.
@@ -143,3 +162,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   `dpb_size` 0, which is 65535 with 16-bit integers but -1 here, so the FAT was written as FAT12.
   Fixed with a cast in `hdr/fat.h`; now FAT12, FAT16 and FAT32 all pass. Watch for this kind of bug
   in every FreeDOS file that is added.
+- **2026-12-29:** Step 3a done: `COMMAND.COM`, `TEST.EXE` and `CRASH.EXE` are loaded from drive A:
+  and no longer part of the kernel. All checks pass on the board (FAT12 and FAT32), including a
+  program that starts itself 50 times without losing memory. A board that is on but not stopped in
+  U-Boot runs LibreELEC; this cost two failed test runs.

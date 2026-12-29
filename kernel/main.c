@@ -5,7 +5,6 @@
 #define PSP_MEM_LIMIT 0xc0000000ul	/* U-Boot's data is above this */
 
 extern char _end[];
-static uint8_t user_stack[0x10000] __attribute__((aligned(16)));
 
 /* value of "name=" in the boot arguments, or NULL */
 static const char *arg(const char *args, const char *name)
@@ -31,17 +30,12 @@ static int number(const char **p, int digits)
 	return v;
 }
 
-static long run(void (*program)(void))
-{
-	return run_user(program, user_stack + sizeof(user_stack));
-}
-
 void kmain(uint64_t hart, const void *fdt)
 {
 	struct bootinfo bi = { .model = "unknown board", .args = "" };
 	uint64_t top = PSP_MEM_LIMIT;
 	const char *p;
-	long ver;
+	long ver, rc;
 
 	kprintf("\n\nDOS for RISC-V (JH7110), built " __DATE__ " " __TIME__ "\n");
 	if (fdt_scan(fdt, &bi))
@@ -70,13 +64,10 @@ void kmain(uint64_t hart, const void *fdt)
 		dos_set_clock(y, mo, d, h, mi, s);
 	}
 
-	if (arg(bi.args, "dostest")) {
-		long rc = run(selftest);
-		kprintf("Self test ended, exit code %ld\n", rc);
-		rc = run(crashtest);
-		kprintf("Crash test ended, exit code %ld\n", rc);
-	}
-	run(shell);
+	/* the shell; "exit" ends DOS */
+	rc = dos_run("A:\\COMMAND.COM", " /P", "PATH=A:\\\0COMSPEC=A:\\COMMAND.COM\0PROMPT=$P$G\0");
+	if (rc < 0)
+		kprintf("Bad or missing A:\\COMMAND.COM (error %ld)\n", -rc);
 	if (arg(bi.args, "dostest"))
 		ramdisk_dump_changes();
 	kprintf("Press a key to reboot\n");

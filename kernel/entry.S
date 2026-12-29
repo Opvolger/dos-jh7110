@@ -34,6 +34,8 @@ start:
 	la	t0, trap_entry
 	csrw	stvec, t0
 	csrw	sscratch, zero
+	li	t0, 0x6000		/* FPU on, for the programs */
+	csrs	sstatus, t0
 	call	kmain
 2:	wfi
 	j	2b
@@ -79,14 +81,22 @@ trap_entry:
 	ld	sp, 8(sp)
 	sret
 
-/* long run_user(entry, user_sp): returns the code given to user_exit(). Can nest. */
-	.globl run_user
-run_user:
-	addi	sp, sp, -128
+/*
+ * void user_run(entry, user_sp, psp): run a program in U-mode until user_exit(). Can nest: the
+ * callee-saved registers, floating point too, belong to the parent program.
+ */
+	.option	push
+	.option	arch, +d
+	.globl user_run
+user_run:
+	addi	sp, sp, -224
 	sd	ra, 0(sp)
 	.irp	n, 0,1,2,3,4,5,6,7,8,9,10,11
 	sd	s\n, (\n + 1) * 8(sp)
+	fsd	fs\n, (\n + 14) * 8(sp)
 	.endr
+	frcsr	t0
+	sd	t0, 208(sp)
 	la	t0, saved_sp
 	ld	t1, 0(t0)
 	sd	t1, 104(sp)
@@ -98,8 +108,10 @@ run_user:
 	csrc	sstatus, t0		/* return to U-mode ... */
 	li	t0, 0x20
 	csrs	sstatus, t0		/* ... with interrupts on */
+	fscsr	zero
 	fence.i
 	mv	sp, a1
+	mv	a0, a2
 	sret
 
 	.globl user_exit
@@ -110,12 +122,16 @@ user_exit:
 	ld	sp, 0(t0)
 	ld	t1, 104(sp)
 	sd	t1, 0(t0)
+	ld	t0, 208(sp)
+	fscsr	t0
 	ld	ra, 0(sp)
 	.irp	n, 0,1,2,3,4,5,6,7,8,9,10,11
 	ld	s\n, (\n + 1) * 8(sp)
+	fld	fs\n, (\n + 14) * 8(sp)
 	.endr
-	addi	sp, sp, 128
+	addi	sp, sp, 224
 	ret
+	.option	pop
 
 	.bss
 	.balign 8
