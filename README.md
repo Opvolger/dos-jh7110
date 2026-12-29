@@ -559,3 +559,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   size while it runs; it must be stopped first (`1CCC` = 0, commit), as Linux does.
 - **2026-12-30:** Step 9: Quake runs on the board with picture and sound, 65 pictures/s at 640x480. Checked with
   `-timedemo` and a recording at 1024x768; the menu, changing the size and `quit` only on the PC so far.
+- **2026-12-30:** Quake: old mistakes in id Software's sound code fixed (too long names, damaged WAV files). Tested on the
+  PC with damaged files; picture and sound of the demo are unchanged.
