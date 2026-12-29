@@ -24,7 +24,7 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | Step 5: screen (HDMI) | ✅ | 80x25 text with 16 colours, 320x200 with 256 colours; checked with the capture device |
 | Step 6: keyboard and mouse (USB) | ⏳ | the board finds both; **a person must still press keys and move the mouse** (see *To do by hand*) |
 | Step 7: sound (HDMI) | ✅ | 48 kHz stereo, `INT 66h`, beep; checked with the capture device |
-| Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: 298 pictures/s in `-timedemo demo1`. Doom II is installed, not yet started there |
+| Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Plan
@@ -278,3 +278,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-29:** Step 6: USB driver written with a model of the controller on the build machine (19 runs,
   24 deliberate faults all found). On the board it found keyboard and mouse at the first try. `make test`,
   `testnvme` and `testsound` pass with it. Nobody has typed on the USB keyboard yet: the user was away.
+- **2026-12-29:** Doom II runs on the board too, and Doom was started and played a few steps with keys over
+  serial. `make testvideo` passes with the complete kernel.
