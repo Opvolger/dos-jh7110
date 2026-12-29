@@ -1,5 +1,11 @@
 # DOS for RISC-V on the JH7110 (VisionFive 2 Lite)
 
+FreeDOS, ported to RISC-V, runs on the bare metal of a StarFive VisionFive 2 Lite: HDMI picture and sound,
+USB keyboard and mouse, an NVMe disk as drive C:, and Doom. No Linux and no x86 emulator are involved.
+
+**Want to try it? See [Try it yourself](#try-it-yourself).** The rest of this file is the plan, the design
+and the diary of the project. Most of the work was done by Claude Code, with the owner of the board.
+
 > **For a new Claude Code session:** read this whole file first. Check **Current status** and the
 > **Progress log** (newest entry at the bottom). Continue from the first open item in the **Plan**.
 > Update this file *while working* (after each step that succeeds or fails), not only at the end.
@@ -26,6 +32,100 @@ existing x86 programs do not run.
 | Step 7: sound (HDMI) | ✅ | 48 kHz stereo, `INT 66h`, beep; checked with the capture device |
 | Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
+
+## Try it yourself
+
+### What you need
+
+- A **StarFive VisionFive 2 Lite** (JH7110S) with U-Boot in its SPI flash. This is the only board it was tested on
+  (8 GB of RAM, U-Boot 2026.10). The normal VisionFive 2 has its USB ports on another controller, so expect
+  at least the keyboard and mouse not to work there.
+- A USB serial adapter for **3.3 V**, on the 40-pin header: pin 6 = ground, pin 8 = transmit of the board (to
+  RX of the adapter), pin 10 = receive (to TX). Do not connect the 5 V or 3.3 V wire.
+- An HDMI screen, a USB keyboard and mouse.
+- An NVMe disk **that may be erased**. Without it DOS runs from a RAM disk, but nothing is kept and Doom does not fit.
+- A Linux computer. A network cable from the board to the same network makes loading fast; it also works
+  over the serial cable alone, at about 11 KB/s (a few minutes for DOS, too slow for Doom).
+
+### 1. Get the source and build it
+
+Fedora:
+
+```bash
+sudo dnf install git make gcc gcc-riscv64-linux-gnu mtools dosfstools util-linux lrzsz picocom python3-pyserial
+git clone https://github.com/Opvolger/dos-jh7110.git
+cd dos-jh7110
+git submodule update --init
+make -j8
+```
+
+On Debian or Ubuntu the names are `gcc-riscv64-linux-gnu` and `python3-serial`, the others are the same (not tested).
+`make help` lists all targets.
+
+### 2. Prepare loading
+
+Your user must be allowed to use the serial port (group `dialout`; log in again after
+`sudo usermod -aG dialout $USER`). If it is not `/dev/ttyUSB0`, set `SERIAL_PORT`.
+
+For loading over the network, serve this directory with TFTP, for example:
+
+```bash
+docker run -d --name tftp --network host -v "$(pwd)":/var/tftpboot pghalliday/tftp
+sudo firewall-cmd --add-service=tftp        # Fedora, until the next restart of the firewall
+```
+
+The board gets its address with DHCP. `TFTP_SERVER` overrides the address of your computer.
+
+### 3. First start, without changing anything on the board
+
+Switch the board on with the serial cable connected, press a key when U-Boot says `Hit any key to stop autoboot`, and close
+your terminal program at the prompt `StarFive # `. Then:
+
+```bash
+make run
+```
+
+DOS appears on the HDMI screen, and you can type on the USB keyboard. The same screen is on the serial port:
+`picocom -b 115200 /dev/ttyUSB0` (leave with Ctrl-A Ctrl-X). `make test` runs the self test. Everything is in RAM until here.
+
+### 4. Install it on the NVMe disk
+
+```bash
+make formatnvme     # ERASES the whole NVMe disk of the board (asks first) and makes drive C: of 8 GB
+make installdos     # copies DOS to C:\BOOT
+```
+
+Type `reset` at the U-Boot prompt, or switch the board off and on: DOS starts by itself in about 15 seconds. This uses
+`bootflow scan`, the boot command of recent versions of U-Boot. If yours does something else, stop it and try
+`load nvme 0:1 0x43900000 /BOOT/BOOT.SCR; setenv devtype nvme; setenv devnum 0; setenv distro_bootpart 1; source 0x43900000`
+(not tested on other versions).
+
+### 5. Doom
+
+The game data is not included and not free, except the shareware `DOOM1.WAD`. Give your own files:
+
+```bash
+make installdoom WADS="/path/to/DOOM.WAD /path/to/DOOM2.WAD"
+```
+
+Without `WADS` it looks for the Steam versions. Every WAD file gets its own directory. On the board:
+
+```text
+c:
+cd \doom
+doom
+```
+
+`cd \doom2` for Doom II. Ctrl fires, space opens doors, Shift runs; the mouse works too.
+
+### If something goes wrong
+
+- **Nothing on the serial port:** swap RX and TX, check the ground wire.
+- **`*** TFTP failed`:** the firewall, or the TFTP server serves another directory.
+- **Black HDMI screen:** the kernel only makes 640x480 at 60 Hz. What it found is on the serial port.
+- **No drive C: in DOS:** only GPT partitions whose name starts with `DOS` are used.
+- **The clock is wrong:** there is no battery clock yet. Use `date` and `time`.
+- **Your own programs:** see *A new program* under *Working with the board*. Old `.EXE` files for a PC do not run.
 
 ## Plan
 
@@ -137,7 +237,7 @@ the GPL-2.0-or-later under *Design*.
   on x86. On-disk structures (FAT, BPB, directory entries) must keep their exact layout.
 - **Why FreeDOS, not MS-DOS 4.0** (MIT): MS-DOS 4.0 has ~383,000 lines of assembler, the FreeDOS
   kernel repository ~20,000, next to ~28,000 lines of C.
-- License: GPL-2.0-or-later, as FreeDOS.
+- License: GPL-2.0-or-later, as FreeDOS (`COPYING`). Doom is GPL-2.0.
 
 ## Project layout
 
@@ -165,8 +265,8 @@ build/ logs/      not in git
 may be forked in the same way (decided by the user): keep changes to existing files small, so that
 upstream can be merged.
 
-The git settings for `~/code` do not reach the submodules, because their git directories
-are in `.git/modules/`. After a fresh clone, copy them:
+To push to the forks after a fresh clone, copy your git settings to the submodules, because their git
+directories are in `.git/modules/`:
 
 ```bash
 for m in freedos/kernel:freedos-kernel freedos/freecom:freecom games/doomgeneric:doomgeneric; do
@@ -195,7 +295,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make installdos`: puts `BOOT.SCR`, the kernel and the RAM disk in `C:\BOOT`. `bootflow scan`, the normal
   boot command of U-Boot, finds and runs the script; U-Boot itself is not changed. **Run it again after
   each change of the kernel or the programs**, else a cold start gives the old version.
-- `make installdoom`: DOS copies Doom and the WAD files from a 40 MB RAM disk to `C:\DOOM` and `C:\DOOM2`.
+- `make installdoom`: DOS copies Doom and the WAD files from a RAM disk to `C:\DOOM` and `C:\DOOM2`.
   Start: `c:`, `cd \doom`, `doom`. Speed: `doom -timedemo demo1`.
 - **Do not make directories on C: with U-Boot's `fatmkdir`:** they get a short name with `~1`.
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
@@ -209,10 +309,11 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make run`: the same without the checks. Then use `picocom -b 115200 /dev/ttyUSB0`.
 - `board-tools/run.py` (new): loads into RAM over TFTP; if that fails over serial with YMODEM (~11 KB/s).
 - `board-tools/uboot.py` (new): `python3 -I board-tools/uboot.py 'cmd1' 'cmd2'`, waits for the prompt.
-- `board-tools/power.sh on|off|state`: after `off` wait **60 s** (a power station buffers).
+- `board-tools/power.sh on|off|state`: after `off` wait **60 s** (a power station buffers). It uses a
+  plug in Home Assistant; the settings are in `board-tools/local.env`, not in git.
   `board-tools/power-cycle.sh` does off, wait, on.
 - `board-tools/screenshot.sh out.png`: HDMI capture.
-- TFTP: container `tftp` serves this directory, build machine is `192.168.2.34`. Needs
+- TFTP: container `tftp` serves this directory. Needs
   `sudo firewall-cmd --add-service=tftp` per session (by the user, never `--permanent`).
 
 ## Board facts
@@ -293,3 +394,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   keyboard. `make test16` and `test32` pass with the complete kernel.
 - **2026-12-29:** The user unplugged USB and plugged it in again: it works. All steps of the plan are done.
 - **2026-12-29:** GitHub repository renamed to `dos-jh7110`.
+- **2026-12-29:** Repository made public, with instructions for others (*Try it yourself*). For that,
+  private settings were removed from the history; commit numbers from before have changed.

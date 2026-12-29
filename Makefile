@@ -148,15 +148,12 @@ testvideo: all			## check the HDMI picture with the capture device
 	python3 board-tools/run.py --test-video build/kernel.img build/disk.img
 formatnvme: all			## ERASE the NVMe disk and make drive C: on it
 	python3 -I board-tools/run.py --format-nvme build/kernel.img build/disk.img
-# The WAD files are not free: they only go to build/, which is not in git
+# The WAD files are not free: they only go to build/, which is not in git. Files that do not exist are skipped
 STEAM ?= $(HOME)/.local/share/Steam/steamapps/common
-installdoom: build/kernel.img build/doom.img	## copy Doom, Doom II and the data of the user (Steam) to C:\DOOM and C:\DOOM2
-	python3 -I board-tools/run.py --install $^
-build/doom.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS) build/games/DOOM.EXE
-	board-tools/mkdisk.sh $@ 40960 32
-	mmd -i $@ ::DOOM ::DOOM2
-	mcopy -i $@ build/games/DOOM.EXE "$(STEAM)/Ultimate Doom/base/DOOM.WAD" ::DOOM
-	mcopy -i $@ build/games/DOOM.EXE "$(STEAM)/Doom 2/base/DOOM2.WAD" ::DOOM2
+WADS ?= $(STEAM)/Ultimate\ Doom/base/DOOM.WAD $(STEAM)/Doom\ 2/base/DOOM2.WAD
+installdoom: build/kernel.img build/games/DOOM.EXE $(PROGRAMS)	## copy Doom and WAD files to C: (WADS="file.wad ...")
+	board-tools/mkdoom.sh build/doom.img build/games/DOOM.EXE $(WADS)
+	python3 -I board-tools/run.py --install build/kernel.img build/doom.img
 testhost:			## test the keyboard and USB code on the build machine
 	tests/run.sh
 testsound: all			## test the HDMI sound with the capture device

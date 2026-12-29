@@ -1,6 +1,6 @@
 import os, sys, time, termios, select
 # usage: ser.py <seconds> [text-to-send ...]  (\r is appended)
-fd = os.open('/dev/ttyUSB0', os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+fd = os.open(os.environ.get('SERIAL_PORT', '/dev/ttyUSB0'), os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
 a = termios.tcgetattr(fd)
 a[0] = 0; a[1] = 0; a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL; a[3] = 0
 a[4] = a[5] = termios.B115200

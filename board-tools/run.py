@@ -10,13 +10,13 @@ image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at th
 --test-nvme: write files to C:, reboot, check them in DOS and in U-Boot.
 --test-video: check the HDMI picture with the capture device.
 --test-sound: record the HDMI sound with the capture device and check the tones of SNDTEST.EXE."""
-import datetime, os, re, subprocess, sys, time, zlib
+import datetime, os, re, socket, subprocess, sys, time, zlib
 import serial
 
 args = sys.argv[1:]
 test = '--test' in args
 kernel, disk = [a for a in args if a[:2] != '--']
-PORT, PROMPT = '/dev/ttyUSB0', b'StarFive # '
+PORT, PROMPT = os.environ.get('SERIAL_PORT', '/dev/ttyUSB0'), b'StarFive # '
 KADDR, DADDR = 0x40200000, 0x48000000
 s = serial.Serial(PORT, 115200, timeout=0.02)
 log = b''
@@ -56,8 +56,12 @@ network = None
 def load(img, addr):
     global network
     if network is None:
-        network = b'bound to address' in cmd('setenv autoload no; dhcp', t=40)
-        cmd('setenv serverip ' + os.environ.get('TFTP_SERVER', '192.168.2.34'))
+        board = re.search(rb'bound to address ([0-9.]+)', cmd('setenv autoload no; dhcp', t=40))
+        network = bool(board)
+        if board:		# our own address, as the board sees it
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+                u.connect((board[1].decode(), 69))
+                cmd('setenv serverip ' + os.environ.get('TFTP_SERVER', u.getsockname()[0]))
         cmd('setenv tftptimeout 1000; setenv tftptimeoutcountmax 2')
     if network and b'Bytes transferred' in cmd(f'tftpboot {addr:#x} {img}', t=120):
         return
@@ -82,6 +86,8 @@ def boot():
 def format_nvme():
     """make the partition table and an empty file system in a sparse file; write the used parts"""
     out = cmd('pci enum; nvme scan; nvme info')
+    print('\n\nEVERYTHING on this NVMe disk of the board will be erased.')
+    if input('Type ERASE to go on: ') != 'ERASE': sys.exit('Nothing was changed.')
     sectors = int(re.search(rb'\((\d+) x 512\)', out)[1])
     img, start, size = 'build/nvme.img', 2048, 8 << 21
     if os.path.exists(img): os.remove(img)

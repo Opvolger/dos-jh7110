@@ -3,8 +3,10 @@
 # Board power through the Home Assistant plug. Prefer shutting the board down cleanly
 # first (ssh ... sudo poweroff): a hard power cut has corrupted dpkg files before.
 set -euo pipefail
-HA=${HA_URL:-http://homeassistant.local:8123}
-ENTITY=${HA_ENTITY:-switch.board}
+# Settings: HA_URL, HA_ENTITY and HA_TOKEN or HA_TOKEN_FILE, for example in board-tools/local.env (not in git)
+[ ! -f "$(dirname "$0")/local.env" ] || . "$(dirname "$0")/local.env"
+HA=${HA_URL:?set HA_URL, for example http://homeassistant.local:8123}
+ENTITY=${HA_ENTITY:?set HA_ENTITY, for example switch.board}
 TOKEN=${HA_TOKEN:-$(tr -d '[:space:]' < "${HA_TOKEN_FILE:-$HOME/home-assistant.txt}")}
 
 case "${1:-}" in

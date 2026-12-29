@@ -2,14 +2,14 @@
 usage: uboot.py [-t secs] [--until TEXT] 'cmd1' 'cmd2' ...
 -t: max wait per command (default 10). --until: for the LAST command wait for TEXT
 instead of the prompt (e.g. after `go`). Exit code 1 on a timeout."""
-import argparse, re, sys, time
+import argparse, os, re, sys, time
 import serial
 p = argparse.ArgumentParser()
 p.add_argument('-t', type=float, default=10)
 p.add_argument('--until')
 p.add_argument('cmds', nargs='+')
 a = p.parse_args()
-s = serial.Serial('/dev/ttyUSB0', 115200, timeout=0.05)
+s = serial.Serial(os.environ.get('SERIAL_PORT', '/dev/ttyUSB0'), 115200, timeout=0.05)
 PROMPT = b'StarFive # '
 def wait(text, t):
     end, b = time.time() + t, b''
