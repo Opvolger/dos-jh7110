@@ -206,22 +206,65 @@ int fputc(int c, FILE *f)
 size_t fread(void *p, size_t size, size_t n, FILE *f)
 {
 	unsigned char *d = p;
-	size_t total = size * n, i;
+	size_t total = size * n, i = 0;
 	int c;
 
-	for (i = 0; i < total && (c = fgetc(f)) != EOF; i++)
-		d[i] = c;
-	return size ? i / size : 0;
+	if (!size)
+		return 0;
+	while (i < total) {
+		/* a binary file: copy from the buffer, or read a large part directly */
+		if (!(f->flags & TEXT) && f->flags & READ && !f->unget) {
+			size_t part = f->len - f->pos;
+			if (f->len && part) {
+				part = min(part, total - i);
+				memcpy(d + i, f->buf + f->pos, part);
+				f->pos += part, i += part;
+				continue;
+			}
+			if (total - i >= BUFSIZ) {
+				long got;
+				if (f->flags & WRITE)
+					fflush(f);
+				f->pos = f->len = 0;
+				got = read(f->fd, d + i, total - i);
+				if (got <= 0) {
+					f->flags |= got ? ERR : END;
+					break;
+				}
+				i += got;
+				continue;
+			}
+		}
+		c = fgetc(f);
+		if (c == EOF)
+			break;
+		d[i++] = c;
+	}
+	return i / size;
 }
 
 size_t fwrite(const void *p, size_t size, size_t n, FILE *f)
 {
 	const unsigned char *s = p;
-	size_t total = size * n, i;
+	size_t total = size * n, i = 0;
 
-	for (i = 0; i < total && fputc(s[i], f) != EOF; i++)
+	if (!size)
+		return 0;
+	/* binary: a large part goes to DOS directly */
+	if (total >= BUFSIZ && !(f->flags & (TEXT | LINE | APPEND)) && f->flags & WRITE) {
+		long done;
+		if (f->len || f->unget)
+			drop_input(f);
+		if (fflush(f))
+			return 0;
+		done = write(f->fd, s, total);
+		if (done != (long)total)
+			f->flags |= ERR;
+		return done < 0 ? 0 : done / size;
+	}
+	for (; i < total && fputc(s[i], f) != EOF; i++)
 		;
-	return size ? i / size : 0;
+	return i / size;
 }
 
 char *fgets(char *s, int n, FILE *f)

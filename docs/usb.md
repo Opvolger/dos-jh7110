@@ -1,6 +1,7 @@
 # USB keyboard and mouse on the VisionFive 2 Lite: design
 
-Status: research only. No driver exists yet and nothing here was run on the board for this document.
+Status: design from before the driver was written. The driver (`kernel/usb.c`, `kernel/hid.c`) works on the
+board (2026-12-29): it finds the keyboard and the mouse behind both hubs, at the first try.
 
 Labels used below:
 

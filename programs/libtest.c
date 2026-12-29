@@ -5,10 +5,12 @@
 #include <direct.h>
 #include <dos.h>
 #include <errno.h>
+#include <math.h>
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 static int failures;
@@ -69,6 +71,59 @@ static void strings(void)
 	check(strtol(" -0x1fz", &end, 0) == -31 && *end == 'z' && strtoul("777", NULL, 8) == 511 &&
 	      atoi("123abc") == 123, "strtol, atoi");
 	check(isalpha('x') && !isalpha('1') && isspace('\t') && toupper('q') == 'Q', "ctype");
+}
+
+static int equal(double a, double b) { return fabs(a - b) <= 1e-14 * (1 + fabs(b)); }
+
+static void numbers(void)
+{
+	char s[40], t[40], c;
+	int a = 0, b = 0, n = 0;
+	unsigned x = 0;
+	double d = 0;
+	float f = 0;
+	short h = 0;
+	int ok;
+
+	check(sscanf("  12 -7 0x1F 017", "%d%d%i%i", &a, &b, (int *)&x, &n) == 4 && a == 12 && b == -7 &&
+	      x == 31 && n == 15, "sscanf: whole numbers");
+	check(sscanf("key_up   72 rest of it\n", "%39s %39[^\n]\n", s, t) == 2 && !strcmp(s, "key_up") &&
+	      !strcmp(t, "72 rest of it"), "sscanf: %s and %[^...]");
+	check(sscanf("1.5e2,x,65535", "%lf,%c,%hd%n", &d, &c, &h, &n) == 3 && d == 150 && c == 'x' &&
+	      h == -1 && n == 13, "sscanf: %lf %c %hd %n");
+	check(sscanf("12345", "%2d%f", &a, &f) == 2 && a == 12 && f == 345 && sscanf("", "%d", &a) == EOF &&
+	      sscanf("abc", "%d", &a) == 0 && sscanf("10", " 0x%x", &x) == 0 &&
+	      sscanf("0x1c", " 0x%x", &x) == 1 && x == 28, "sscanf: width, no match, end");
+	check(atof("3.25") == 3.25 && atof("-0.001") == -0.001 && atof("1e10") == 1e10 && atof("x") == 0 &&
+	      strtod(".5abc", &(char *){ NULL }) == 0.5, "atof, strtod");
+	check(equal(sin(1), 0.8414709848078965) && equal(cos(10), -0.8390715290764524) &&
+	      equal(sin(-100), 0.5063656411097588) && equal(tan(0.5), 0.5463024898437905), "sin, cos, tan");
+	check(equal(exp(1), 2.718281828459045) && equal(log(10), 2.302585092994046) &&
+	      equal(log10(1000), 3) && equal(pow(2, 0.5), 1.4142135623730951) && pow(2, 10) == 1024 &&
+	      equal(pow(10, -2.5), 0.0031622776601683794), "exp, log, pow");
+	check(equal(atan(1), M_PI / 4) && equal(atan2(1, -1), 3 * M_PI / 4) && equal(atan(-20), -1.5208379310729538) &&
+	      sqrt(2) * sqrt(2) - 2 < 1e-15 && floor(-1.5) == -2 && ceil(1.2) == 2 && floor(3) == 3 &&
+	      fmod(-7.5, 2) == -1.5, "atan, sqrt, floor, fmod");
+
+	/* memcpy and memset with every alignment */
+	static unsigned char from[100], to[100];
+	ok = 1;
+	for (int i = 0; i < 100; i++)
+		from[i] = i + 1;
+	for (int i = 0; i < 9; i++)
+		for (int j = 0; j < 9; j++)
+			for (int len = 0; len < 80; len += 1 + (len > 20) * 6) {
+				memset(to, 0xee, 100);
+				memcpy(to + i, from + j, len);
+				ok &= !memcmp(to + i, from + j, len) && to[i + len] == 0xee && (!i || to[i - 1] == 0xee);
+				memcpy(to, from, 100);
+				memmove(to + i, to + j, len);
+				ok &= !memcmp(to + i, from + j, len) && to[i + len] == from[i + len];
+				memset(to + i, 0, len);
+				for (int k = 0; k < 100; k++)
+					ok &= to[k] == (k >= i && k < i + len ? 0 : from[k]);
+			}
+	check(ok, "memcpy, memmove, memset");
 }
 
 static void memory(void)
@@ -145,6 +200,28 @@ static void files(void)
 	for (n = 0; f && fgetc(f) == (n * 7 & 0xff); n++)
 		;
 	check(n == 100000 && !fclose(f), "read them again");
+	/* the same file in parts of all sizes: from the buffer and directly */
+	static unsigned char part[5000];
+	struct stat st;
+	int pos = 0, ok = 1;
+	f = fopen("LIB.BIN", "rb+");
+	for (int size = 1; f && pos < 100000; size = size * 3 % 4999) {
+		n = fread(part, 1, size, f);
+		ok &= n == (100000 - pos < size ? 100000 - pos : size);
+		for (int i = 0; i < n; i++)
+			ok &= part[i] == ((pos + i) * 7 & 0xff);
+		pos += n;
+		ok &= ftell(f) == pos;
+	}
+	check(ok && f && pos == 100000, "read them with fread");
+	memset(part, 'A', sizeof(part));
+	ok = f && !fseek(f, 1000, SEEK_SET) && fputc('B', f) == 'B' && fwrite(part, 1000, 5, f) == 5 &&
+	     fwrite("CC", 1, 2, f) == 2 && !fseek(f, 999, SEEK_SET) && fgetc(f) == (999 * 7 & 0xff) &&
+	     fgetc(f) == 'B' && fread(part, 1, 5000, f) == 5000 && part[0] == 'A' && part[4999] == 'A' &&
+	     fgetc(f) == 'C' && fgetc(f) == 'C' && fgetc(f) == (6003 * 7 & 0xff);
+	check(ok && !fclose(f), "fwrite in the middle of a file");
+	check(!stat("LIB.BIN", &st) && S_ISREG(st.st_mode) && st.st_size == 100000 && !stat(".", &st) &&
+	      S_ISDIR(st.st_mode) && stat("NOFILE.XYZ", &st) < 0, "stat");
 	errno = 0;
 	check(!fopen("NOFILE.XYZ", "r") && errno == ENOENT, "errno");
 	check(!rename("LIB.BIN", "LIB2.BIN") && !remove("LIB2.BIN") && remove("LIB2.BIN") < 0,
@@ -163,6 +240,7 @@ int main(int argc, char **argv)
 	int x, y;
 
 	strings();
+	numbers();
 	memory();
 	files();
 	_dos_getdate(&d);

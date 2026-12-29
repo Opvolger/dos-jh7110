@@ -1,6 +1,7 @@
 # Video and sound on the VisionFive 2 Lite: design
 
-Status: research only. No driver exists yet and nothing here was run on the board.
+Status: design from before the drivers were written. Both now work on the board: `kernel/video.c` and
+`kernel/sound.c`. What had to be added for sound is in *Found on the board* in section 7.
 
 Labels used below:
 
@@ -350,6 +351,14 @@ Two points to design around:
   at 115200 baud [C]. So use a long ring, for example 16 blocks of 20 ms, and refresh all used descriptors at once from the timer tick or irq 73.
 
 [V] Unlike the display, the DMA controller is not marked `dma-noncoherent`, so normal cached memory should do. [A] Also without paging; test.
+
+### Found on the board (2026-12-29)
+
+- The DMA gets no requests until the I2S interrupt mask allows them: clear bits 4 and 5 of I2S `+3C`.
+- After reset all four I2S channels are on. Each takes a turn with the DMA data, so the sound is 4 times too fast. Clear `+2C`,
+  `+6C`, `+AC` and `+EC` first, then switch on channel 0.
+- The external clock is 12.288 MHz and divider 4 is right for 48 kHz, as described above.
+- Cached memory works for the ring, and a ring without the "last" bit keeps running.
 
 ## 8. Sound interface for programs
 

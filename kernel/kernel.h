@@ -28,28 +28,49 @@ void *memset(void *d, int c, size_t n);
 /* console.c */
 void uart_put(int c);
 int uart_get(void);		/* next byte, or -1 */
-void uart_init(uint64_t hart);
-void uart_interrupt(void);
+void uart_init(void);
+int uart_interrupt(void);	/* returns 0 if there was nothing to do */
 extern int con_raw;		/* kprintf writes straight to the serial port */
 void kprintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
-/* bios.c: the screen and the keyboard */
+/* bios.c: the text screen */
 void con_putc(int c);
-int con_peek(void);		/* next key, or -1; does not take it */
-int con_getc(void);		/* wait for a key */
 void int10(struct frame *f);
-void int16(struct frame *f);
-
 void screen_update(int now);
 void screen_tick(void);		/* from the clock interrupt */
+void screen_idle(void);
+
+/* keyboard.c */
+int con_peek(void);		/* next key, or -1; does not take it */
+int con_getc(void);		/* wait for a key */
+void int16(struct frame *f);
+void key_event(int scan, int flags);	/* flags: 1 released, 2 extended (E0), 4 repeat */
+int key_lights(void);
+void key_restart(void);
+
+/* mouse.c */
+void mouse_connected(int yes);
+void mouse_event(int dx, int dy, int buttons, int wheel);
+void mouse_reset(void);
+int mouse_cell(void);
+void int33(struct frame *f);
 
 /* video.c: the HDMI screen */
 void video_init(void);
-void video_text(const uint16_t *cells, int cursor);
+void video_text(const uint16_t *cells, int cursor, int mouse);
 void video_mode(int graphics, int keep);
 int video_graphics(void);
+int video_works(void);
 int video_int10(struct frame *f);
 extern const uint8_t font[256][16];
+
+/* sound.c */
+void sound_init(void);
+int sound_interrupt(void);
+void sound_tick(void);
+void sound_tone(unsigned hz, unsigned ms);
+void sound_stop(void);
+void int66(struct frame *f);
 
 /* entry.S */
 __attribute__((returns_twice)) int save_point(uint64_t *buf);		/* returns 0, and 1 after jump_back */
@@ -85,6 +106,8 @@ void nvme_shutdown(void);
 unsigned int disk_init(uint64_t ram_start, uint64_t ram_end);	/* returns the drives: bit 0 = A: */
 
 /* trap.c */
+void plic_init(uint64_t hart);
+void irq_enable(unsigned irq);
 #define TICKS_PER_DAY 0x1800B0
 extern volatile uint32_t bios_ticks;	/* 18.2 Hz, like 0040:006C */
 extern volatile uint32_t bios_days;

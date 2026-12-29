@@ -202,6 +202,76 @@ long atol(const char *s) { return strtol(s, NULL, 10); }
 int abs(int v) { return v < 0 ? -v : v; }
 long labs(long v) { return v < 0 ? -v : v; }
 
+static double ten_to(int e)
+{
+	double r = 1, b = 10;
+
+	for (; e; e >>= 1, b *= b)
+		if (e & 1)
+			r *= b;
+	return r;
+}
+
+/* the last digit can be off by one for numbers with a large exponent */
+double strtod(const char *s, char **end)
+{
+	const char *start = s;
+	unsigned long v = 0;
+	int neg = 0, any = 0, e = 0;
+	double d;
+
+	while (isspace((unsigned char)*s))
+		s++;
+	if (*s == '-' || *s == '+')
+		neg = *s++ == '-';
+	for (int point = 0; ; s++) {
+		if (*s == '.' && !point) {
+			point = 1;
+			continue;
+		}
+		if (!isdigit((unsigned char)*s))
+			break;
+		any = 1;
+		if (v < 1000000000000000000ul)
+			v = v * 10 + *s - '0', e -= point;
+		else
+			e += !point;
+	}
+	if (!any) {
+		if (end)
+			*end = (char *)start;
+		return 0;
+	}
+	if ((*s | 32) == 'e') {
+		const char *p = s + 1;
+		int minus = 0, x = 0;
+		if (*p == '-' || *p == '+')
+			minus = *p++ == '-';
+		if (isdigit((unsigned char)*p)) {
+			for (; isdigit((unsigned char)*p); p++)
+				if (x < 10000)
+					x = x * 10 + *p - '0';
+			s = p;
+			e += minus ? -x : x;
+		}
+	}
+	if (end)
+		*end = (char *)s;
+	d = v;
+	if (v && e > 0) {
+		d = e > 308 ? __builtin_inf() : d * ten_to(e);
+	} else if (v && e < 0) {
+		if (e < -308)		/* in two steps: 10^309 does not exist */
+			d /= 1e308, e = e < -616 ? -308 : e + 308;
+		d /= ten_to(-e);
+	}
+	if (v && (d == 0 || d > 1.7976931348623157e308))
+		errno = ERANGE;
+	return neg ? -d : d;
+}
+
+double atof(const char *s) { return strtod(s, NULL); }
+
 char *ultoa(unsigned long v, char *s, int base)
 {
 	char b[65], *p = b + 64, *d = s;

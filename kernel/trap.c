@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "kernel.h"
 #include "riscv.h"		/* FreeDOS */
+#include "usb.h"
 
 #define TICK 219701		/* 4 MHz time base / 18.2065 Hz */
 
@@ -12,6 +13,57 @@ void timer_init(void)
 	next_tick = csr_read(time) + TICK;
 	sbi_set_timer(next_tick);
 	csr_set(sie, SIE_STIE);
+}
+
+/* ---- the interrupt controller ---- */
+
+#define PLIC 0x0c000000ul
+#define UART0_IRQ 32
+#define DMA_IRQ 73
+static uint64_t context;		/* S-mode of harts 1..4; hart 0 is another core */
+static volatile uint32_t *claim;
+
+void plic_init(uint64_t hart)
+{
+	context = 2 * hart;
+	claim = (volatile uint32_t *)(PLIC + 0x200004 + 0x1000 * context);
+	for (int i = 0; i < 5; i++)
+		*(volatile uint32_t *)(PLIC + 0x2000 + 0x80 * context + 4 * i) = 0;
+	*(volatile uint32_t *)(PLIC + 0x200000 + 0x1000 * context) = 0;	/* threshold */
+	csr_set(sie, SIE_SEIE);
+}
+
+static volatile uint32_t *enable_word(unsigned irq)
+{
+	return (volatile uint32_t *)(PLIC + 0x2000 + 0x80 * context + irq / 32 * 4);
+}
+
+void irq_enable(unsigned irq)
+{
+	*(volatile uint32_t *)(PLIC + 4 * irq) = 1;	/* priority */
+	*enable_word(irq) |= 1u << irq % 32;
+}
+
+static void device_interrupt(void)
+{
+	static unsigned useless;
+	unsigned irq = *claim;
+	int ok = 0;
+
+	if (irq == UART0_IRQ)
+		ok = uart_interrupt();
+	else if (irq == USB_IRQ)
+		ok = usb_interrupt();
+	else if (irq == DMA_IRQ)
+		ok = sound_interrupt();
+	if (irq)
+		*claim = irq;
+	useless = ok ? 0 : useless + 1;
+	if (useless == 10000) {		/* never hang on this: go on without this interrupt */
+		useless = 0;
+		*enable_word(irq) &= ~(1u << irq % 32);
+		kprintf("Interrupt %u does not stop, polling\n", irq);
+	}
 }
 
 static const char *const causes[] = {
@@ -80,10 +132,14 @@ void trap(struct frame *f)
 		next_tick += TICK;
 		sbi_set_timer(next_tick);
 		screen_tick();
+		sound_tick();
+		usb_poll();
+		if (from_user)
+			key_restart();
 		return;
 	}
 	if (f->scause == (1ull << 63 | 9)) {
-		uart_interrupt();
+		device_interrupt();
 		return;
 	}
 	if (f->scause == 8) {		/* ecall from a program: a7 = interrupt number */
@@ -121,6 +177,12 @@ void trap(struct frame *f)
 			return;
 		case 0x16:
 			int16(f);
+			return;
+		case 0x33:
+			int33(f);
+			return;
+		case 0x66:
+			int66(f);
 			return;
 		case 0x19:
 			restart();

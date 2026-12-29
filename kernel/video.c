@@ -231,13 +231,16 @@ static void draw_cell(int y, int x, uint32_t c)
 	}
 }
 
-/* show the text that changed; cursor: number of the cell, or -1 */
-void video_text(const uint16_t *cells, int cursor)
+/* show the text that changed; cursor, mouse: number of the cell, or -1 */
+void video_text(const uint16_t *cells, int cursor, int mouse)
 {
 	if (!fb || graphics)
 		return;
 	for (int i = 0; i < ROWS * COLS; i++) {
 		uint32_t c = cells[i] | (i == cursor ? 1u << 16 : 0);
+
+		if (i == mouse)
+			c ^= 0x7700;
 
 		if (c != on_screen[i]) {
 			on_screen[i] = c;
@@ -338,3 +341,4 @@ int video_int10(struct frame *f)
 }
 
 int video_graphics(void) { return graphics; }
+int video_works(void) { return fb != NULL; }

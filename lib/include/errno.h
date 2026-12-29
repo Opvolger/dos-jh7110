@@ -14,6 +14,7 @@ extern int errno;
 #define E2BIG 20
 #define ENOEXEC 21
 #define ENODEV 15
+#define EISDIR 22		/* never set: DOS gives EACCES for a directory */
 #define EDOM 33
 #define ERANGE 34
 #define EEXIST 80

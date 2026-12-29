@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "kernel.h"
 #include "riscv.h"
+#include "usb.h"
 
 #define PSP_MEM_LIMIT 0xc0000000ul	/* U-Boot's data is above this */
 
@@ -38,6 +39,7 @@ void restart(void)
 	if (testing)
 		ramdisk_dump_changes();
 	nvme_shutdown();
+	usb_stop();
 	reboot();
 }
 
@@ -66,7 +68,12 @@ void kmain(uint64_t hart, const void *fdt)
 	kprintf("RAM disk A: %lu KB\n", (bi.initrd_end - bi.initrd) >> 10);
 
 	timer_init();
-	uart_init(hart);
+	plic_init(hart);
+	uart_init();
+	mouse_reset();
+	sound_init();
+	usb_init();
+	irq_enable(USB_IRQ);
 	dos_init(_end, (void *)top, disk_init(bi.initrd, bi.initrd_end));
 
 	/* no RTC yet: dostime=YYYYMMDDhhmmss from the boot arguments */

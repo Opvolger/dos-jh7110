@@ -6,3 +6,7 @@
 	path = freedos/freecom
 	url = https://github.com/Opvolger/freecom.git
 	branch = riscv-support
+[submodule "games/doomgeneric"]
+	path = games/doomgeneric
+	url = https://github.com/Opvolger/doomgeneric.git
+	branch = riscv-support

@@ -9,9 +9,7 @@ enum { RBR = 0, THR = 0, IER = 1, IIR = 2, LSR = 5, USR = 31 };
  * Received bytes go to a buffer on an interrupt, so that keys pressed while a program is
  * busy are not lost.
  */
-#define PLIC 0x0c000000ul
 #define UART0_IRQ 32
-static uint32_t *claim;			/* PLIC register of this hart */
 static uint8_t ring[4096];
 static unsigned head, tail;
 
@@ -32,23 +30,14 @@ void uart_put(int c)
 	UART[THR] = c;
 }
 
-void uart_init(uint64_t hart)
+void uart_init(void)
 {
-	uint64_t context = 2 * hart;	/* S-mode of harts 1..4; hart 0 is another core */
-
-	*(volatile uint32_t *)(PLIC + 4 * UART0_IRQ) = 1;	/* priority */
-	*(volatile uint32_t *)(PLIC + 0x2000 + 0x80 * context + UART0_IRQ / 32 * 4) =
-		1u << UART0_IRQ % 32;
-	*(volatile uint32_t *)(PLIC + 0x200000 + 0x1000 * context) = 0;	/* threshold */
-	claim = (uint32_t *)(PLIC + 0x200004 + 0x1000 * context);
+	irq_enable(UART0_IRQ);
 	UART[IER] = 1;
-	csr_set(sie, SIE_SEIE);
 }
 
-void uart_interrupt(void)
+int uart_interrupt(void)
 {
-	static unsigned useless;
-	uint32_t irq = *(volatile uint32_t *)claim;
 	unsigned why = UART[IIR] & 15, before = head;
 
 	/* quirks of the DesignWare UART: "busy", and a receive timeout without data */
@@ -57,14 +46,7 @@ void uart_interrupt(void)
 	else if (why == 12 && !(UART[LSR] & 1))
 		(void)UART[RBR];
 	receive();
-	if (irq)
-		*(volatile uint32_t *)claim = irq;
-	useless = head == before ? useless + 1 : 0;
-	if (useless == 10000) {		/* never hang on this: go on without interrupts */
-		UART[IER] = 0;
-		csr_clear(sie, SIE_SEIE);
-		kprintf("Serial interrupt %u does not stop (IIR %u), polling\n", irq, why);
-	}
+	return head != before;
 }
 
 int uart_get(void)

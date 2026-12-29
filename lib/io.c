@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #define P(p) ((uint64_t)(p))
 
@@ -136,4 +138,53 @@ int spawn_cmdline(const char *program, const char *args)
 	if (dos_call(0x4b00, P(&eb), 0, P(program)) < 0)
 		return -1;
 	return dos_call(0x4d00, 0, 0, 0) & 0xff;
+}
+
+/* DOS date and time to seconds since 1970 */
+static time_t dos_time(unsigned date, unsigned time)
+{
+	struct tm t = { (time & 31) * 2, time >> 5 & 63, time >> 11 & 31, date & 31,
+			(date >> 5 & 15) - 1, (date >> 9 & 127) + 80, 0, 0, 0 };
+
+	return date ? mktime(&t) : 0;
+}
+
+int fstat(int fd, struct stat *st)
+{
+	unsigned date, time;
+
+	memset(st, 0, sizeof(*st));
+	st->st_nlink = 1;
+	if (isatty(fd)) {
+		st->st_mode = S_IFCHR | 0666;
+		return 0;
+	}
+	if (_dos_getftime(fd, &date, &time))
+		return -1;
+	st->st_mode = S_IFREG | 0666;
+	st->st_size = filelength(fd);
+	st->st_atime = st->st_mtime = st->st_ctime = dos_time(date, time);
+	return 0;
+}
+
+int stat(const char *name, struct stat *st)
+{
+	struct ffblk ff;
+	int attr = _chmod(name, 0);
+
+	memset(st, 0, sizeof(*st));
+	st->st_nlink = 1;
+	st->st_dev = name[0] && name[1] == ':' ? (name[0] | 32) - 'a' : getdisk();
+	if (attr < 0)
+		return -1;
+	if (attr & FA_DIREC) {
+		st->st_mode = S_IFDIR | 0777;
+		return 0;
+	}
+	if (findfirst(name, &ff, FA_RDONLY | FA_HIDDEN | FA_SYSTEM) < 0)
+		return -1;
+	st->st_mode = S_IFREG | (attr & FA_RDONLY ? 0444 : 0666);
+	st->st_size = ff.ff_fsize;
+	st->st_atime = st->st_mtime = st->st_ctime = dos_time(ff.ff_fdate, ff.ff_ftime);
+	return 0;
 }

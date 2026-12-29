@@ -1,12 +1,15 @@
 """Load the kernel and a disk image into RAM (TFTP, or serial YMODEM if that fails) and start it.
-usage: run.py [--test | --test-nvme | --test-video | --format-nvme] build/kernel.img build/disk.img
+usage: run.py [--test | --test-nvme | --test-video | --test-sound | --install | --format-nvme] build/kernel.img build/disk.img
 Only --format-nvme writes to the NVMe disk from here: it ERASES the disk and makes one FAT32
 partition "DOS" of 8 GB, drive C:. TFTP serves the project root (TFTP_SERVER overrides
 the address). The board must be in DOS, at the U-Boot prompt, or booting (autoboot is interrupted).
+--install: let DOS copy every directory of the image to C: and check the files with U-Boot (whose own
+FAT driver gives a new directory a short name with ~1, the only name that DOS sees).
 --test: run the self test and some shell commands, then apply the changed sectors to a copy of the
 image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at the U-Boot prompt.
 --test-nvme: write files to C:, reboot, check them in DOS and in U-Boot.
---test-video: check the HDMI picture with the capture device."""
+--test-video: check the HDMI picture with the capture device.
+--test-sound: record the HDMI sound with the capture device and check the tones of SNDTEST.EXE."""
 import datetime, os, re, subprocess, sys, time, zlib
 import serial
 
@@ -107,7 +110,7 @@ if '--format-nvme' in args:
     format_nvme()
     sys.exit(0)
 boot()
-extra = {'--test-nvme': 'test_nvme', '--test-video': 'test_video'}
+extra = {'--test-nvme': 'test_nvme', '--test-video': 'test_video', '--test-sound': 'test_sound', '--install': 'install'}
 extra = [f for o, f in extra.items() if o in args]
 if not test and not extra: sys.exit(0)
 
@@ -183,6 +186,47 @@ def test_video():
     s.write(b' '); prompt(5)
     type_line('reboot')
     to_prompt(60)
+
+def test_sound():
+    import wave
+    import numpy as np
+    subprocess.run(['amixer', '-q', '-c', 'Capture', 'sset', 'Digital In', 'cap'], check=True)
+    prompt(30)
+    wav = 'build/sound.wav'
+    rec = subprocess.Popen(['timeout', '20', 'ffmpeg', '-hide_banner', '-loglevel', 'error', '-f', 'alsa', '-ac', '2',
+                            '-sample_rate', '48000', '-i', 'hw:CARD=Capture,DEV=0', '-t', '6', '-y', wav])
+    time.sleep(1.5)
+    out = dos('sndtest', 'beep')
+    ms = re.search(rb'2000 ms in (\d+) ms', out)
+    check(ms and 1980 <= int(ms[1]) <= 2100, 'speed')
+    check(rec.wait() == 0, 'recording')
+    w = wave.open(wav)
+    n = w.getframerate() // 10			# pieces of 0.1 s, so steps of 10 Hz
+    a = np.frombuffer(w.readframes(w.getnframes()), np.int16).reshape(-1, 2).astype(float)
+    def tone(x):
+        return int(np.abs(np.fft.rfft(x * np.hanning(n)))[1:].argmax() + 1) * 10 if np.sqrt((x ** 2).mean()) > 100 else 0
+    heard = [(tone(a[i:i + n, 0]), tone(a[i:i + n, 1])) for i in range(0, len(a) - n + 1, n)]
+    print('\n', heard)
+    check(19 <= heard.count((1000, 1500)) <= 21, '2 s of 1000 Hz left and 1500 Hz right')
+    check(1 <= heard.count((800, 800)) <= 3, 'beep of 800 Hz')
+    type_line('reboot')
+    to_prompt(60)
+
+def install():
+    out = subprocess.run(['mdir', '-/', '-b', '-i', disk, '::'], capture_output=True, text=True, check=True).stdout
+    files = [f[3:] for f in out.split() if f.count('/') == 2 and f[-1] != '/']	# DIR/NAME
+    prompt(30)
+    for d in sorted({f.split('/')[0] for f in files}):
+        dos(f'if not exist c:\\{d}\\nul md c:\\{d}')
+        dos(f'copy /y a:\\{d}\\*.* c:\\{d}', '=>', t=60)
+        dos(f'dir c:\\{d}')
+    type_line('reboot')
+    to_prompt(60)
+    cmd('pci enum; nvme scan')
+    for f in files:
+        data = subprocess.run(['mtype', '-i', disk, f'::{f}'], capture_output=True, check=True).stdout
+        out = cmd(f'load nvme 0:1 {DADDR:#x} /{f}; crc32 {DADDR:#x} {len(data):#x}', t=20)
+        check(f'{len(data)} bytes read'.encode() in out and f'==> {zlib.crc32(data):08x}'.encode() in out, f)
 
 def test_nvme():
     want = open('build/programs/COMMAND.COM', 'rb').read()

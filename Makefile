@@ -28,7 +28,7 @@ PROG_LDFLAGS := -nostdlib -static-pie -Wl,--no-dynamic-linker,-z,norelro,--build
 	-Wl,--gc-sections,-s,-z,stack-size=0x10000,--hash-style=gnu
 PROGRAMS := build/programs/COMMAND.COM build/programs/TEST.EXE build/programs/CRASH.EXE \
 	build/programs/LIBTEST.EXE build/programs/CTRLC.EXE build/programs/REBOOT.COM build/programs/TESTPIPE.EXE \
-	build/programs/NVMETEST.EXE build/programs/VIDTEST.EXE
+	build/programs/NVMETEST.EXE build/programs/VIDTEST.EXE build/programs/SNDTEST.EXE
 
 # COMMAND.COM is FreeCOM. Its messages are a "resource" at the end of the file, made by its own
 # tools, which run on this computer. Its printf replaces that of our C library.
@@ -42,7 +42,7 @@ FC_CFLAGS := $(filter-out -Wall -Wextra -Werror,$(PROG_CFLAGS)) -w -fsigned-char
 HOSTCC ?= gcc
 LIB_OBJ := $(patsubst lib/%,build/lib/%.o,$(wildcard lib/*.c lib/*.S))
 
-all: build/kernel.img build/disk.img	## build the kernel and the disk image
+all: build/kernel.img build/disk.img games	## build the kernel and the disk image
 build/%.o: kernel/% Makefile
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -97,7 +97,41 @@ $(eval $(call program,REBOOT.COM,reboot))
 $(eval $(call program,TESTPIPE.EXE,testpipe))
 $(eval $(call program,NVMETEST.EXE,nvmetest))
 $(eval $(call program,VIDTEST.EXE,vidtest))
+$(eval $(call program,SNDTEST.EXE,sndtest))
 .PRECIOUS: build/programs/%.o
+
+# Doom (doomgeneric). Not on the RAM disk: it goes to build/games/, next to the WAD file of the user
+DG := games/doomgeneric/doomgeneric
+DOOM_SRC := am_map d_event d_items d_iwad d_loop d_main d_mode d_net doomdef doomgeneric \
+	doomgeneric_riscvdos doomstat dstrings dummy f_finale f_wipe g_game hu_lib hu_stuff i_cdmus i_input \
+	i_joystick i_scale i_sound i_system i_timer i_video info m_argv m_bbox m_cheat m_config m_controls \
+	m_fixed m_menu m_misc m_random memio p_ceilng p_doors p_enemy p_floor p_inter p_lights p_map \
+	p_maputl p_mobj p_plats p_pspr p_saveg p_setup p_sight p_spec p_switch p_telept p_tick p_user r_bsp \
+	r_data r_draw r_main r_plane r_segs r_sky r_things s_sound sha1 sounds st_lib st_stuff statdump \
+	tables v_video w_checksum w_file w_file_stdc w_main w_wad wi_stuff z_zone
+DOOM_SRC_SOUND := i_sound_riscvdos mus2mid opl/dbopl opl/i_oplmusic opl/midifile opl/opl_queue opl/opl_riscvdos
+DOOM_OBJ := $(patsubst %,build/games/doom/%.o,$(DOOM_SRC) $(DOOM_SRC_SOUND))
+# __DJGPP__: the parts for DOS that doomgeneric has already
+DOOM_CFLAGS := $(filter-out -Wall -Wextra -Werror -Os,$(PROG_CFLAGS)) -O2 -w -fsigned-char -fwrapv \
+	-fno-strict-aliasing -D__DJGPP__ -DRISCVDOS -DFEATURE_SOUND -DCMAP256 -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200
+build/games/doom/%.o: $(DG)/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(DOOM_CFLAGS) -c $< -o $@
+build/games/doom/opl/%.o: DOOM_CFLAGS += -include $(DG)/opl/opl_compat.h -I$(DG)
+build/games/DOOM.EXE: $(DOOM_OBJ) build/lib/libc.a
+	$(CC) $(PROG_LDFLAGS) -Wl,-z,stack-size=0x100000 -Wl,-u,_start $^ -lgcc -o $@
+# Tools for this computer that test the games without the board, see games/test/
+build/games/dosrun: games/test/dosrun.c lib/include/dos.h
+	@mkdir -p $(@D)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -fno-pie -no-pie \
+		-static -nostdlib $< -lgcc -o $@
+build/games/host: games/test/host.c $(wildcard $(DG)/*.[ch])
+	$(HOSTCC) -std=gnu11 -O2 -w -fno-strict-aliasing -fwrapv $(HOST_FLAGS) -DNORMALUNIX -DLINUX -D_DEFAULT_SOURCE \
+		-DCMAP256 -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 -I$(DG) \
+		$(patsubst %,$(DG)/%.c,$(filter-out %_riscvdos,$(DOOM_SRC)) i_endoom) $< -lm -o $@
+testgames: games build/games/dosrun build/games/host	## compare Doom demos with a build for this computer
+	games/test/test.sh
+games: build/games/DOOM.EXE	## build the games, in build/games/
 run: all			## load and run on the board (at the U-Boot prompt)
 	python3 -I board-tools/run.py build/kernel.img build/disk.img
 test: all			## run the tests on the board and check the disk image
@@ -114,9 +148,22 @@ testvideo: all			## check the HDMI picture with the capture device
 	python3 board-tools/run.py --test-video build/kernel.img build/disk.img
 formatnvme: all			## ERASE the NVMe disk and make drive C: on it
 	python3 -I board-tools/run.py --format-nvme build/kernel.img build/disk.img
+# The WAD files are not free: they only go to build/, which is not in git
+STEAM ?= $(HOME)/.local/share/Steam/steamapps/common
+installdoom: build/kernel.img build/doom.img	## copy Doom, Doom II and the data of the user (Steam) to C:\DOOM and C:\DOOM2
+	python3 -I board-tools/run.py --install $^
+build/doom.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS) build/games/DOOM.EXE
+	board-tools/mkdisk.sh $@ 40960 32
+	mmd -i $@ ::DOOM ::DOOM2
+	mcopy -i $@ build/games/DOOM.EXE "$(STEAM)/Ultimate Doom/base/DOOM.WAD" ::DOOM
+	mcopy -i $@ build/games/DOOM.EXE "$(STEAM)/Doom 2/base/DOOM2.WAD" ::DOOM2
+testhost:			## test the keyboard and USB code on the build machine
+	tests/run.sh
+testsound: all			## test the HDMI sound with the capture device
+	python3 -I board-tools/run.py --test-sound build/kernel.img build/disk.img
 clean:				## remove build/
 	rm -rf build
 help:
 	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
-.PHONY: all run test test16 test32 testnvme testvideo formatnvme clean help
--include $(FC_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)
+.PHONY: all games testgames run test test16 test32 testnvme testvideo testsound testhost formatnvme installdoom clean help
+-include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)

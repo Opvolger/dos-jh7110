@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * What the BIOS does on a PC for the screen (INT 10h) and the keyboard (INT 16h), on a serial
- * terminal. The screen is 80x25. The terminal may have more lines, so the cursor only moves
+ * What the BIOS does on a PC for the screen (INT 10h), on a serial terminal. The screen is 80x25. The terminal may have more lines, so the cursor only moves
  * relative to where it is; they are in sync from the start or after the screen is cleared.
  * The HDMI screen (video.c) shows the same cells.
  */
@@ -28,8 +27,15 @@ void screen_update(int now)
 	}
 	stale = 0;
 	/* the cursor blinks: 4 ticks on, 4 ticks off */
-	video_text(cells[0], hidden || bios_ticks & 4 ? -1 : cy * COLS + cx);
+	video_text(cells[0], hidden || bios_ticks & 4 ? -1 : cy * COLS + cx,
+		   mouse_cell());
 	last_update = csr_read(time);
+}
+
+void screen_idle(void)
+{
+	if (stale)
+		screen_update(0);
 }
 
 void screen_tick(void)
@@ -225,6 +231,7 @@ static void put(int c)
 		return;
 	case 7:
 		uart_put(c);
+		sound_tone(800, 150);
 		return;
 	}
 	if (!c)
@@ -332,159 +339,4 @@ void int10(struct frame *f)
 			return;
 	}
 	screen_update(0);
-}
-
-/* ---- keyboard ---- */
-
-static int key = -1;		/* read ahead: character + scan code * 256 */
-static int second = -1;		/* scan code that DOS still has to read, after a 0 */
-static int unread = -1;		/* byte from the serial port */
-
-/* the next byte of an escape sequence */
-static int soon(void)
-{
-	uint64_t end = csr_read(time) + 80000;	/* 20 ms */
-	int c;
-
-	while ((c = uart_get()) < 0 && csr_read(time) < end)
-		;
-	return c;
-}
-
-static int scan_code(int c)
-{
-	static const char keys[] = "\0\0331234567890-=\b\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./";
-	static const char shift[] = "\0\0!@#$%^&*()_+\0\0QWERTYUIOP{}\0\0ASDFGHJKL:\"~\0|ZXCVBNM<>?";
-
-	if (c == ' ')
-		return 0x39;
-	if (c == 10)
-		return 0x1c;
-	if (c > 0 && c < 27 && c != 8 && c != 9 && c != 13)
-		c += 'a' - 1;		/* Ctrl + letter */
-	for (unsigned i = 1; i < sizeof(keys) - 1; i++)
-		if (keys[i] == c || shift[i] == c)
-			return i;
-	return 0;
-}
-
-static int escape_key(void)
-{
-	static const uint8_t tilde[] = { 0, 0x47, 0x52, 0x53, 0x4f, 0x49, 0x51, 0x47, 0x4f, 0, 0,
-		0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0, 0x40, 0x41, 0x42, 0x43, 0x44, 0, 0x85, 0x86 };
-	int c = soon(), arg[2] = { 0, 0 }, n = 0;
-
-	if (c != '[' && c != 'O') {
-		unread = c;
-		return 0x011b;
-	}
-	while ((c = soon()) >= 0 && c < 0x40) {
-		if (c == ';')
-			n++;
-		else if (n < 2 && c >= '0' && c <= '9' && arg[n] < 100)
-			arg[n] = arg[n] * 10 + c - '0';
-	}
-	switch (c) {
-	case 'A': return 0x4800;
-	case 'B': return 0x5000;
-	case 'C': return arg[1] == 5 ? 0x7400 : 0x4d00;
-	case 'D': return arg[1] == 5 ? 0x7300 : 0x4b00;
-	case 'H': return 0x4700;
-	case 'F': return 0x4f00;
-	case 'P': case 'Q': case 'R': case 'S': return (0x3b + c - 'P') << 8;
-	case '~': return arg[0] < (int)sizeof(tilde) && tilde[arg[0]] ? tilde[arg[0]] << 8 : -1;
-	}
-	return -1;
-}
-
-static int peek_key(void)
-{
-	int c;
-
-	if (key >= 0)
-		return key;
-	c = unread >= 0 ? unread : uart_get();
-	unread = -1;
-	if (c <= 0)
-		return -1;
-	if (c == 0x1b)
-		return key = escape_key();
-	if (c == 0x7f)			/* the Backspace key of a terminal */
-		c = '\b';
-	return key = scan_code(c) << 8 | c;
-}
-
-/* INTs run with interrupts off. A program that asks for a key again and again must not stop the
-   clock and the screen */
-static void allow_interrupts(void)
-{
-	csr_set(sstatus, SSTATUS_SIE);
-	csr_clear(sstatus, SSTATUS_SIE);
-	if (stale)
-		screen_update(0);
-}
-
-static int wait_key(void)
-{
-	int k;
-
-	screen_update(1);
-	/* wfi also wakes up when interrupts are off here; they are handled after csr_set */
-	while ((k = peek_key()) < 0) {
-		asm volatile("wfi");
-		allow_interrupts();
-	}
-	return k;
-}
-
-int con_peek(void)
-{
-	int k;
-
-	if (second >= 0)
-		return second;
-	k = peek_key();
-	if (k < 0)
-		allow_interrupts();
-	return k < 0 ? -1 : k & 0xff;
-}
-
-int con_getc(void)
-{
-	int k = second;
-
-	second = -1;
-	if (k >= 0)
-		return k;
-	k = wait_key();
-	key = -1;
-	if (!(k & 0xff))
-		second = k >> 8;
-	return k & 0xff;
-}
-
-void int16(struct frame *f)
-{
-	int k;
-
-	switch (f->a0 >> 8 & 0xff) {
-	case 0x00:
-	case 0x10:
-		f->a0 = wait_key();
-		key = second = -1;
-		break;
-	case 0x01:
-	case 0x11:
-		k = peek_key();
-		if (k < 0)
-			allow_interrupts();
-		f->a6 = k < 0 ? 0x40 : 0;
-		if (k >= 0)
-			f->a0 = k;
-		break;
-	case 0x02:
-	case 0x12:		/* no Shift, Ctrl or Alt keys on a serial line */
-		f->a0 = 0;
-		break;
-	}
 }

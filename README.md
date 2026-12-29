@@ -22,9 +22,9 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | Step 3b: C library and FreeCOM | ✅ | FreeCOM 0.87 is `COMMAND.COM`: batch files, pipes, history, Tab; Ctrl-C works |
 | Step 4: NVMe disk, drive C: | ✅ | 298 MB/s read, 85 MB/s write; files are still right after a reboot |
 | Step 5: screen (HDMI) | ✅ | 80x25 text with 16 colours, 320x200 with 256 colours; checked with the capture device |
-| Keyboard and mouse (USB) | ⏳ next | step 6, design in `docs/usb.md` |
-| Sound | — | step 7, design in `docs/video-and-sound.md` |
-| Games: Doom and Doom II | — | step 8, only after steps 5 to 7 |
+| Step 6: keyboard and mouse (USB) | ⏳ | the board finds both; **a person must still press keys and move the mouse** (see *To do by hand*) |
+| Step 7: sound (HDMI) | ✅ | 48 kHz stereo, `INT 66h`, beep; checked with the capture device |
+| Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: 298 pictures/s in `-timedemo demo1`. Doom II is installed, not yet started there |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Plan
@@ -46,27 +46,22 @@ and cannot be recompiled. (The directory name is from the first idea.)
    - [x] Text mode 80x25 (mode 3), and the DOS console on it next to the serial port
    - [x] Graphics mode 13h (320x200, 256 colours, palette), at double size
 6. [ ] USB keyboard and mouse.
-   - [ ] USB host controller, hubs and HID boot protocol
-   - [ ] Keyboard: `INT 16h` and the DOS console, plus key press *and release* events for games
-   - [ ] Mouse: `INT 33h`
-7. [ ] Sound over HDMI: play PCM samples, with an interface for programs (to be designed; there is
-       no Sound Blaster to imitate).
-8. [ ] Doom and Doom II, after steps 5 to 7 (see *Code to reuse*). First without sound, then sound
-       effects, then music. The user owns both on Steam; under
-       `~/.local/share/Steam/steamapps/common/` the original data files are
+   - [x] USB host controller, hubs and HID boot protocol
+   - [x] Keyboard: `INT 16h` and the DOS console, plus key press *and release* events for games
+   - [x] Mouse: `INT 33h`
+   - [ ] To do by hand: type in DOS on the USB keyboard (letters, Shift, repeat, Caps Lock with its light,
+         arrow keys, Ctrl-C, Ctrl-Alt-Del), play Doom with keyboard and mouse, unplug and plug in again
+7. [x] Sound over HDMI: play PCM samples, with an interface for programs (`INT 66h`).
+8. [x] Doom and Doom II: `games/doomgeneric`, with sound effects and music (OPL emulation). The user owns
+       both on Steam; under `~/.local/share/Steam/steamapps/common/` the original data files are
        `Ultimate Doom/base/DOOM.WAD` (12 MB) and `Doom 2/base/DOOM2.WAD` (14 MB). Not the ones in
-       `rerelease/`. **Never commit WAD files:** they are not free. Copy them to the disk image in
-       `build/` (not in git) when building.
+       `rerelease/`. **Never commit WAD files or pictures from the game:** they are not free. They only go
+       to `build/` (not in git) and to drive C:. `make installdoom` does that.
 
-### Code to reuse
+### Sources of the drivers
 
-| For | Source | License | Notes |
-| --- | --- | --- | --- |
-| HDMI picture | `~/code/linux-drm-jh7110/linux-7.4`: `drivers/gpu/drm/verisilicon/`, `drivers/gpu/drm/bridge/*inno-hdmi.c`, `drivers/phy/phy-inno-hdmi.c`, `drivers/phy/starfive/phy-jh7110-inno-hdmi.c`, `drivers/soc/starfive/jh7110-hdmi-subsystem.c` | mostly GPL-2.0-only | works in Linux on the VisionFive 2; take the register sequences, not the DRM framework |
-| HDMI sound | same project: patches 0040 to 0042, `sound/soc/dwc/dwc-i2s.c` | GPL-2.0-only | works there; `board-tools/hdmi-audio-test.sh` shows how to check sound with the capture card |
-| USB, hubs, keyboard | U-Boot, `drivers/usb/host/xhci*.c`, `common/usb.c`, `usb_hub.c`, `usb_kbd.c` | GPL-2.0+ | first choice; the mouse is a small addition (HID boot protocol) |
-| USB, second choice | github.com/cherry-embedded/CherryUSB | Apache-2.0 | has xHCI and HID, but Apache-2.0 cannot be combined with GPL-2.0-only code. TinyUSB (MIT) has no xHCI driver |
-| Doom | github.com/ozkl/doomgeneric | GPL-2.0 | five functions to write: init, draw frame, sleep, ticks, get key. Data: see step 8 |
+HDMI: registers from `~/code/linux-drm-jh7110` (see `docs/video-and-sound.md`). USB: written from the
+specifications, with the order of U-Boot's `xhci.c` (GPL-2.0+). Doom: github.com/ozkl/doomgeneric (GPL-2.0).
 
 **License:** copying GPL-2.0-only code from Linux makes the combined kernel GPL-2.0-only, instead of
 the GPL-2.0-or-later under *Design*.
@@ -99,7 +94,7 @@ the GPL-2.0-or-later under *Design*.
   `kernel/riscv/exec.c`, the counterpart of `task.c`.
 - `INT 1Ah` function 0 gives the timer ticks in CX:DX. `INT 19h` restarts the board (`REBOOT.COM`),
   `INT 20h` ends a program.
-- **Screen and keyboard** (`kernel/bios.c`): `INT 10h` keeps an 80x25 text screen in memory and shows
+- **Screen and keyboard** (`kernel/bios.c`, `keyboard.c`): `INT 10h` keeps an 80x25 text screen in memory and shows
   it on the serial terminal with ANSI codes; the HDMI driver can show the same buffer. The cursor
   moves with relative codes, so the terminal may have more than 25 lines. `INT 16h` turns the escape
   codes of arrow and function keys into scan codes. Bytes from the UART arrive by interrupt in a
@@ -111,6 +106,15 @@ the GPL-2.0-or-later under *Design*.
 - **Mode 13h:** there is no VGA memory at A000h. New calls: `INT 10h` AH=F0h returns the address of the
   320x200 picture in AX, AH=F1h shows it (AL=1: at the vertical blank); 1.7 ms per picture.
   AX=1010h, 1012h, 1015h, 1017h set and read the palette; pointers are flat, in DX.
+- **Keyboard** (`kernel/keyboard.c`): serial and USB keys go to the same `INT 16h`. New calls for games:
+  AH=F0h gives the next key event (bits 0-7 scan code, bit 8 extended, bit 9 released, 0 = none) and AH=F2h
+  tells if a key is down. A key from the serial terminal counts as released after 0.1 s.
+- **USB** (`kernel/usb.c`, `kernel/hid.c`): xHCI, hubs, hot plug, boot protocol. After the start nothing
+  waits: small state machines run from interrupt 100 and from the clock tick.
+- **Mouse** (`kernel/mouse.c`): `INT 33h` functions 0 to 8, 0Bh, 0Fh, 21h, 24h; a cursor in text mode only.
+- **Sound** (`kernel/sound.c`): a DMA ring of 16 x 20 ms that never stops. `INT 66h`: AH=00h present (AX = 0100h),
+  01h open (BX = rate, CL = 8 or 16 bits, CH = channels), 02h write CX frames from DX (AX = how many fitted,
+  never waits), 03h frames still to play, 04h stop, 05h tone (BX Hz, CX ms). Mixing is for the program.
 - **Time:** `INT 1Ah` AH=F0h returns microseconds (new), `INT 15h` AH=86h waits.
 - **Drives** (`kernel/disk.c`): A: is the RAM disk. Each GPT partition of the NVMe disk with a name
   that starts with `DOS` is a drive, from C:. Other partitions are never touched. There is no B:.
@@ -137,22 +141,25 @@ the GPL-2.0-or-later under *Design*.
 
 ```text
 Makefile          make / make run / make test / make clean (make help)
-kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry), bios.c (screen, keyboard),
-                  video.c and font.c (HDMI),
+kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry, interrupts), bios.c (screen),
+                  keyboard.c, mouse.c, usb.c and hid.c, video.c and font.c (HDMI), sound.c,
                   console.c (UART), sbi.c, fdt.c, disk.c (drives), nvme.c, ramdisk.c
-docs/             designs for the next steps
+docs/             designs of the drivers
 freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
 freedos/freecom   submodule: github.com/Opvolger/freecom, branch riscv-support
+games/doomgeneric submodule: github.com/Opvolger/doomgeneric, branch riscv-support
+games/test/       runs DOOM.EXE on the build machine (RISC-V user emulation) and compares every picture
+tests/            host tests of the keyboard and USB code
 disk/             files that are put on the RAM disk
 lib/              start-up code and C library for programs
 programs/         reboot.c, and test programs: test.c (DOS), libtest.c (C library), ctrlc.c, testpipe.c,
-                  crash.c, nvmetest.c, vidtest.c
+                  crash.c, nvmetest.c, vidtest.c, sndtest.c
 board-tools/      power, serial, U-Boot and HDMI capture tools
 build/ logs/      not in git
 ```
 
 **The forks:** RISC-V changes to FreeDOS go on branch `riscv-support`. Remotes in the submodules:
-`origin` = the fork, `upstream` = FDOS/kernel or FDOS/freecom (push disabled). Other open source code
+`origin` = the fork, `upstream` = FDOS/kernel, FDOS/freecom or ozkl/doomgeneric (push disabled). Other open source code
 may be forked in the same way (decided by the user): keep changes to existing files small, so that
 upstream can be merged.
 
@@ -160,8 +167,8 @@ The git settings for `~/code` do not reach the submodules, because their git dir
 are in `.git/modules/`. After a fresh clone, copy them:
 
 ```bash
-for m in kernel:freedos-kernel freecom:freecom; do
-  d=freedos/${m%%:*}
+for m in freedos/kernel:freedos-kernel freedos/freecom:freecom games/doomgeneric:doomgeneric; do
+  d=${m%%:*}
   git -C $d config user.email "$(git config user.email)"
   git -C $d config core.sshCommand "$(git config core.sshCommand)"
   git -C $d remote set-url origin git@github.com:Opvolger/${m#*:}.git
@@ -180,10 +187,16 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   the name `DOS`; the rest of the disk stays free.
 - `make testvideo`: compares the HDMI output with what it should be (capture device and python3-pillow
   needed). The pictures are in `build/screen-*.png`.
+- `make testsound`: records the HDMI sound and checks the tones of `SNDTEST.EXE`.
+- `make testhost`: keyboard and USB code on the build machine, without the board. `make testgames`: all
+  demos of Doom and Doom II there; up to 2 pictures per demo differ from a normal PC build (accepted, <1%).
+- `make installdoom`: DOS copies Doom and the WAD files from a 40 MB RAM disk to `C:\DOOM` and `C:\DOOM2`.
+  Start: `c:`, `cd \doom`, `doom`. Speed: `doom -timedemo demo1`.
+- **Do not make directories on C: with U-Boot's `fatmkdir`:** they get a short name with `~1`.
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
   (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
 - **Board silent, no U-Boot prompt?** If a test is stopped while the board reboots, nobody stops the
-  autoboot and U-Boot starts LibreELEC, which prints nothing on serial. Use
+  autoboot and U-Boot does not stop at its prompt. Use
   `board-tools/power-cycle.sh && make test`: the test must start right after power-on.
   Give `make test` 100 s: sending the changed sectors back takes up to 30 s.
 - **A new program:** put `name.c` with a `main()` in `programs/`, add it to `PROGRAMS` and with
@@ -202,7 +215,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - StarFive VisionFive 2 **Lite**, 8 GB RAM at `0x40000000`; OpenSBI uses the first `0x60000` bytes.
 - U-Boot 2026.10 (LibreELEC build) from SPI flash, prompt `StarFive # `, boot hart 4, SBI 3.0.
 - UART0 `0x10000000`: 8250 type, registers 4 bytes apart, 32-bit access. Time base 4 MHz.
-- NVMe: 477 GB, PCI `1ed0:2283`, has an old GPT with 5 partitions. **May be wiped.** Not touched yet.
+- NVMe: 477 GB, PCI `1ed0:2283`; one 8 GB FAT32 partition `DOS`, the rest is free. **May be wiped.**
 - USB: XHCI, with a keyboard and mouse connected (behind two hubs).
 - **Reboot:** SBI SRST hangs (`pmic_ops: cannot read pmic power register`). The kernel uses the
   JH7110 watchdog instead (`kernel/sbi.c`), which works.
@@ -257,3 +270,11 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   prompt at once, also the exact 25.2 MHz pixel clock and the uncached writes. One mistake on the
   way: DOS asks for a key in a loop with interrupts off, so the clock tick that finishes the
   drawing never came; `kernel/bios.c` now allows interrupts there.
+- **2026-12-29:** Step 7 done: sound over HDMI. Two facts were missing in the design: the I2S interrupt mask
+  also blocks the DMA requests, and all four I2S channels are on after reset (sound 4 times too fast).
+- **2026-12-29:** Step 8: Doom ported in a separate copy while the drivers were written, tested on the build
+  machine with all demos, then started on the board: worked at the first try, 298 pictures per second
+  without sound. HDMI recording: picture and sound right. U-Boot's `fatmkdir` made `DOOM~1`, so DOS now does the copying.
+- **2026-12-29:** Step 6: USB driver written with a model of the controller on the build machine (19 runs,
+  24 deliberate faults all found). On the board it found keyboard and mouse at the first try. `make test`,
+  `testnvme` and `testsound` pass with it. Nobody has typed on the USB keyboard yet: the user was away.
