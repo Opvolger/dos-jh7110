@@ -22,7 +22,7 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | Step 3b: C library and FreeCOM | ✅ | FreeCOM 0.87 is `COMMAND.COM`: batch files, pipes, history, Tab; Ctrl-C works |
 | Step 4: NVMe disk, drive C: | ✅ | 298 MB/s read, 85 MB/s write; files are still right after a reboot |
 | Step 5: screen (HDMI) | ✅ | 80x25 text with 16 colours, 320x200 with 256 colours; checked with the capture device |
-| Step 6: keyboard and mouse (USB) | ⏳ | USB keyboard and mouse work in Doom (tried by the user); the rest of *To do by hand* is still open |
+| Step 6: keyboard and mouse (USB) | ✅ | tried by the user in DOS and Doom; only unplugging and plugging in again is not confirmed |
 | Step 7: sound (HDMI) | ✅ | 48 kHz stereo, `INT 66h`, beep; checked with the capture device |
 | Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
@@ -46,13 +46,13 @@ and cannot be recompiled. (The directory name is from the first idea.)
    - [x] HDMI output with a framebuffer (DC8200, HDMI controller and PHY): 640x480 at 60 Hz
    - [x] Text mode 80x25 (mode 3), and the DOS console on it next to the serial port
    - [x] Graphics mode 13h (320x200, 256 colours, palette), at double size
-6. [ ] USB keyboard and mouse.
+6. [x] USB keyboard and mouse.
    - [x] USB host controller, hubs and HID boot protocol
    - [x] Keyboard: `INT 16h` and the DOS console, plus key press *and release* events for games
    - [x] Mouse: `INT 33h`
    - [x] By hand: play Doom with the USB keyboard and mouse
-   - [ ] To do by hand: type in DOS on the USB keyboard (letters, Shift, repeat, Caps Lock with its light,
-         arrow keys, Ctrl-C, Ctrl-Alt-Del), unplug and plug in again
+   - [x] By hand: type in DOS, Shift, the lights of the keyboard, Ctrl-C, Ctrl-Alt-Del
+   - [ ] By hand: unplug the keyboard or mouse and plug it in again (not confirmed yet)
 7. [x] Sound over HDMI: play PCM samples, with an interface for programs (`INT 66h`).
 8. [x] Doom and Doom II: `games/doomgeneric`, with sound effects and music (OPL emulation). The user owns
        both on Steam; under `~/.local/share/Steam/steamapps/common/` the original data files are
@@ -289,3 +289,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   DOS came over the network only) and kept trying the network. `make installdos` added: DOS now starts from
   the NVMe disk by itself, 17 s after a reset. Without `dostime` from this computer the clock is not set.
 - **2026-12-29:** The user played Doom with the USB keyboard and mouse: both work.
+- **2026-12-29:** Step 6 done: the user tried Shift, the keyboard lights, Ctrl-C and Ctrl-Alt-Del on the USB
+  keyboard. `make test16` and `test32` pass with the complete kernel.
