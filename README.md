@@ -166,3 +166,6 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   and no longer part of the kernel. All checks pass on the board (FAT12 and FAT32), including a
   program that starts itself 50 times without losing memory. A board that is on but not stopped in
   U-Boot runs LibreELEC; this cost two failed test runs.
+- **2026-12-29:** Loader: a damaged ELF file could make a bounds check overflow and the kernel write
+  outside the program; fixed, with a test. That test showed that `TEST.EXE` had no relocations at all
+  (the compiler had removed the table), so its relocation check proved nothing; fixed too.

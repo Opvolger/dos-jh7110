@@ -47,10 +47,11 @@ static int close_to(double x, double y) { return x - y < 1e-9 && y - x < 1e-9; }
 
 static void test_exec(uint8_t *buf)
 {
-	static const char *const table[] = { "relocated", "pointers" };
+	/* volatile: otherwise the compiler removes the table, and with it the relocations */
+	static const char *volatile table[] = { "relocated", "pointers" };
 	uint64_t before = largest_block();
 	volatile double x = 1.5;
-	long h = dcreat("INHERIT.TXT");
+	long h = dcreat("INHERIT.TXT"), n;
 	int i;
 
 	check(table[1][0] == 'p' && !((uint64_t)table & 7), "relocation");
@@ -69,6 +70,21 @@ static void test_exec(uint8_t *buf)
 	dwrite(h, "MZ\x90", 4);
 	dclose(h);
 	check(run_program("X86.EXE", "") == -11, "exec: x86 program is refused");
+	h = dopen("A:\\TEST.EXE", 0);
+	n = dread(h, buf, 100000);
+	dclose(h);
+	for (i = 0; i + 24 <= n; i += 8) {	/* the first R_RISCV_RELATIVE entry */
+		uint64_t *rela = (uint64_t *)(buf + i);
+		if (rela[1] == 3 && rela[0] && rela[0] < 0x100000 && rela[2] < 0x100000) {
+			rela[0] = -4ul;
+			break;
+		}
+	}
+	h = dcreat("BAD.EXE");
+	dwrite(h, buf, n);
+	dclose(h);
+	check(i + 24 <= n && run_program("BAD.EXE", " child") == -11, "exec: bad relocation is refused");
+	dos(0x4100, 0, 0, P("BAD.EXE"));
 	dos(0x4100, 0, 0, P("X86.EXE")), dos(0x4100, 0, 0, P("CHILD.TMP"));
 	for (i = 0; i < 50 && run_program("A:\\TEST.EXE", " child") == 1; i++)
 		;
@@ -79,7 +95,7 @@ static void test_exec(uint8_t *buf)
 
 int main(int argc, char **argv)
 {
-	static uint8_t buf[100000];
+	static uint8_t buf[100000] __attribute__((aligned(8)));
 	struct dta d;
 	struct regs r;
 	long h, h2, n, i;
