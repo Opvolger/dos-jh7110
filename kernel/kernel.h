@@ -40,6 +40,17 @@ int con_getc(void);		/* wait for a key */
 void int10(struct frame *f);
 void int16(struct frame *f);
 
+void screen_update(int now);
+void screen_tick(void);		/* from the clock interrupt */
+
+/* video.c: the HDMI screen */
+void video_init(void);
+void video_text(const uint16_t *cells, int cursor);
+void video_mode(int graphics, int keep);
+int video_graphics(void);
+int video_int10(struct frame *f);
+extern const uint8_t font[256][16];
+
 /* entry.S */
 __attribute__((returns_twice)) int save_point(uint64_t *buf);		/* returns 0, and 1 after jump_back */
 _Noreturn void jump_back(uint64_t *buf);

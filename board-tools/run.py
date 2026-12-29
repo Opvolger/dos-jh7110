@@ -1,11 +1,12 @@
 """Load the kernel and a disk image into RAM (TFTP, or serial YMODEM if that fails) and start it.
-usage: run.py [--test | --test-nvme | --format-nvme] build/kernel.img build/disk.img
+usage: run.py [--test | --test-nvme | --test-video | --format-nvme] build/kernel.img build/disk.img
 Only --format-nvme writes to the NVMe disk from here: it ERASES the disk and makes one FAT32
 partition "DOS" of 8 GB, drive C:. TFTP serves the project root (TFTP_SERVER overrides
 the address). The board must be in DOS, at the U-Boot prompt, or booting (autoboot is interrupted).
 --test: run the self test and some shell commands, then apply the changed sectors to a copy of the
 image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at the U-Boot prompt.
---test-nvme: write files to C:, reboot, check them in DOS and in U-Boot."""
+--test-nvme: write files to C:, reboot, check them in DOS and in U-Boot.
+--test-video: check the HDMI picture with the capture device."""
 import datetime, os, re, subprocess, sys, time, zlib
 import serial
 
@@ -106,7 +107,9 @@ if '--format-nvme' in args:
     format_nvme()
     sys.exit(0)
 boot()
-if not test and '--test-nvme' not in args: sys.exit(0)
+extra = {'--test-nvme': 'test_nvme', '--test-video': 'test_video'}
+extra = [f for o, f in extra.items() if o in args]
+if not test and not extra: sys.exit(0)
 
 def check(ok, what):
     if not ok: bad.append(what)
@@ -117,7 +120,7 @@ def prompt(t):
     while True:
         d = s.read(4096)
         b += d
-        if not d and re.search(rb'(^|\r\n|\x1b\[\d+A)[A-Z]:\\[A-Z0-9_.\\]*>$', b): break
+        if not d and re.search(rb'(^|\r\n|\x1b\[\d+A|\x1b\[2J\r?)[A-Z]:\\[A-Z0-9_.\\]*>$', b): break
         if b'KERNEL PANIC' in b: wait(b'Press a key to reboot', 5)
         if time.time() > end: sys.exit(f'\n*** TIMEOUT waiting for the DOS prompt')
         sys.stdout.write(d.decode(errors='replace')); sys.stdout.flush()
@@ -135,6 +138,52 @@ def dos(line, *expect, t=15, keys=None):
     out += prompt(t)
     for e in expect: check(e.encode() in out, f'{line}: {e}')
     return out
+def test_video():
+    """compare what the HDMI capture device sees with what should be on the screen"""
+    from PIL import Image
+    def grab(name):
+        time.sleep(1)
+        png = f'build/screen-{name}.png'
+        subprocess.run(['board-tools/screenshot.sh', png], check=True, stdout=subprocess.DEVNULL)
+        im = Image.open(png).convert('RGB')	# stretched, and one line lower; take the middle of each pixel
+        w, h = im.size
+        return lambda x, y: im.getpixel((int((x + 0.5) * w / 640), min(h - 1, int((y + 1.5) * h / 480))))
+    def near(im, x, y, want, what):
+        got = im(x, y)
+        check(all(abs(a - b) < 50 for a, b in zip(got, want)), f'{what}: {got}, not {want}')
+    f = open('kernel/font.c').read()
+    font = [[int(v, 16) for v in re.findall('0x(..)', l)] for l in f.splitlines() if l.startswith('\t{')]
+    def text_is(im, row, col, text):
+        wrong = 0
+        for i, c in enumerate(text.encode()):
+            for y in range(16):
+                for x in range(8):
+                    on = im((col + i) * 8 + x, 40 + row * 16 + y)[1] > 85
+                    wrong += on != bool(font[c][y] >> (7 - x) & 1)
+        check(wrong < len(text) * 128 * 0.05, f'text on the screen: {text} ({wrong} pixels)')
+    prompt(30)
+    dos('cls')
+    dos('dir /b *.txt')
+    im = grab('dir')
+    text_is(im, 0, 0, 'A:\\>dir /b *.txt')
+    text_is(im, 1, 0, 'README.TXT')
+    type_line('vidtest t'); wait(b'normal', 10, quiet=True)
+    im = grab('text')
+    text_is(im, 24, 20, 'normal')
+    near(im, 3 * 3 * 8 + 8, 40 + 11 * 16 + 1, (0, 170, 0), 'green background')
+    s.write(b' '); prompt(5)
+    type_line('vidtest g')
+    out = wait(b'blank: ', 20) + wait(b'us each', 5)
+    us = [int(v) for v in re.findall(rb'(\d+) us each', out)]
+    check(us[0] < 10000 and 16000 < us[1] < 17400, f'speed {us}')
+    im = grab('graphics')
+    for x, y, c in ((60, 60, (0, 0, 170)), (340, 60, (85, 85, 85)), (300, 430, (255, 129, 0)), (0, 200, (255, 255, 255)),
+                    (639, 200, (255, 255, 255)), (300, 20, (0, 0, 0))):
+        near(im, x, y, c, f'mode 13h at {x},{y}')
+    s.write(b' '); prompt(5)
+    type_line('reboot')
+    to_prompt(60)
+
 def test_nvme():
     want = open('build/programs/COMMAND.COM', 'rb').read()
     prompt(30)
@@ -165,8 +214,8 @@ def test_nvme():
     out = cmd(f'load nvme 0:1 {DADDR:#x} /t/COMMAND.COM; crc32 {DADDR:#x} {len(want):#x}', t=20)
     check(f'==> {zlib.crc32(want):08x}'.encode() in out, 'COMMAND.COM read by U-Boot')
 
-if '--test-nvme' in args:
-    test_nvme()
+if extra:
+    globals()[extra[0]]()
     print('FAILED: ' + '; '.join(bad) if bad else 'ALL CHECKS PASSED, board is back in U-Boot')
     sys.exit(bool(bad))
 out = prompt(30)

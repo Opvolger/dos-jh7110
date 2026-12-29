@@ -3,13 +3,40 @@
  * What the BIOS does on a PC for the screen (INT 10h) and the keyboard (INT 16h), on a serial
  * terminal. The screen is 80x25. The terminal may have more lines, so the cursor only moves
  * relative to where it is; they are in sync from the start or after the screen is cleared.
+ * The HDMI screen (video.c) shows the same cells.
  */
 #include "kernel.h"
 
 enum { COLS = 80, ROWS = 25, NORMAL = 7 };
 static uint16_t cells[ROWS][COLS];	/* character + attribute * 256, as at B800:0000 */
 static int cx, cy, hidden;		/* cursor */
+static int pen = NORMAL;		/* attribute for new text, from escape sequences */
 static int shown = NORMAL;		/* attribute the terminal uses now */
+
+/* Drawing costs much more than sending a character, so not more than 50 times per second; the
+   rest is done at the next clock tick or before waiting for a key */
+static uint64_t last_update;
+static int stale;
+
+void screen_update(int now)
+{
+	uint64_t t = csr_read(time);
+
+	if (!now && t - last_update < 80000) {
+		stale = 1;
+		return;
+	}
+	stale = 0;
+	/* the cursor blinks: 4 ticks on, 4 ticks off */
+	video_text(cells[0], hidden || bios_ticks & 4 ? -1 : cy * COLS + cx);
+	last_update = csr_read(time);
+}
+
+void screen_tick(void)
+{
+	if (stale || !(bios_ticks & 3))
+		screen_update(1);
+}
 
 static void out(const char *s)
 {
@@ -73,7 +100,7 @@ static void clear_screen(int attr)
 		fill(y, 0, COLS - 1, attr);
 	color(attr);
 	out("\033[H\033[2J");
-	color(NORMAL);
+	color(pen);
 	move(0, cx, cy);
 }
 
@@ -86,7 +113,7 @@ static void draw(int y, int x1, int x2)
 		color(cells[y][x1] >> 8);
 		uart_put(c < ' ' || c == 0x7f ? ' ' : c);
 	}
-	color(NORMAL);
+	color(pen);
 	move(y, cx, cy);
 }
 
@@ -99,7 +126,24 @@ static void line_feed(void)
 	for (int y = 0; y < ROWS - 1; y++)
 		for (int x = 0; x < COLS; x++)
 			cells[y][x] = cells[y + 1][x];
-	fill(ROWS - 1, 0, COLS - 1, NORMAL);
+	fill(ROWS - 1, 0, COLS - 1, pen);
+}
+
+/* a number of the escape sequence for colours */
+static void set_pen(int n)
+{
+	static const uint8_t vga[8] = { 0, 4, 2, 6, 1, 5, 3, 7 };
+
+	if (n == 0)
+		pen = NORMAL;
+	else if (n == 1)
+		pen |= 8;
+	else if (n == 7)
+		pen = 0x70;
+	else if (n >= 30 && n <= 37)
+		pen = (pen & ~7) | vga[n - 30];
+	else if (n >= 40 && n <= 47)
+		pen = (pen & ~0x70) | vga[n - 40] << 4;
 }
 
 static int limit(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
@@ -107,7 +151,7 @@ static int limit(int v, int max) { return v < 0 ? 0 : v > max ? max : v; }
 /* escape sequences of a program go to the terminal; follow what they do to the cursor */
 static int ansi(int c)
 {
-	static int state, arg[2], n;
+	static int state, arg[8], n;
 
 	if (state == 0) {
 		if (c != 0x1b)
@@ -115,12 +159,14 @@ static int ansi(int c)
 		state = 1;
 	} else if (state == 1) {
 		state = c == '[' ? 2 : 0;
-		arg[0] = arg[1] = n = 0;
+		memset(arg, 0, sizeof(arg));
+		n = 0;
 	} else if (c >= '0' && c <= '9') {
-		if (n < 2 && arg[n] < 1000)
+		if (n < 8 && arg[n] < 1000)
 			arg[n] = arg[n] * 10 + c - '0';
 	} else if (c == ';') {
-		n++;
+		if (n < 8)
+			n++;
 	} else if (c >= 0x40) {
 		int count = arg[0] ? arg[0] : 1;
 
@@ -137,10 +183,15 @@ static int ansi(int c)
 		case 'J':
 			if (arg[0] == 2)	/* ANSI.SYS also moves the cursor */
 				for (int y = 0; y < ROWS; y++)
-					fill(y, 0, COLS - 1, NORMAL);
+					fill(y, 0, COLS - 1, pen);
+			break;
+		case 'm':
+			for (int i = 0; i <= n && i < 8; i++)
+				set_pen(arg[i]);
+			shown = pen;
 			break;
 		case 'K':
-			fill(cy, cx, COLS - 1, NORMAL);
+			fill(cy, cx, COLS - 1, pen);
 			break;
 		}
 	}
@@ -148,9 +199,8 @@ static int ansi(int c)
 	return 1;
 }
 
-void con_putc(int c)
+static void put(int c)
 {
-	c &= 0xff;
 	if (ansi(c))
 		return;
 	switch (c) {
@@ -170,22 +220,28 @@ void con_putc(int c)
 		return;
 	case '\t':
 		do
-			con_putc(' ');
+			put(' ');
 		while (cx % 8);
 		return;
 	case 7:
 		uart_put(c);
 		return;
 	}
-	if (c < ' ' || c == 0x7f)	/* a serial terminal has no picture for these */
+	if (!c)
 		return;
-	cells[cy][cx] = NORMAL << 8 | c;
-	uart_put(c);
+	cells[cy][cx] = pen << 8 | c;
+	uart_put(c < ' ' || c == 0x7f ? ' ' : c);	/* a serial terminal has no picture for these */
 	if (++cx == COLS) {		/* at once, like the BIOS */
 		cx = 0;
 		line_feed();
 		out("\r\n");
 	}
+}
+
+void con_putc(int c)
+{
+	put(c & 0xff);
+	screen_update(0);
 }
 
 static void scroll(int n, int attr, int y1, int x1, int y2, int x2)
@@ -221,9 +277,12 @@ void int10(struct frame *f)
 	unsigned count = f->a2 & 0xffff, dh = f->a3 >> 8 & 0xff, dl = f->a3 & 0xff;
 
 	switch (ah) {
-	case 0x00:		/* set mode: there is only one, 80x25 text */
+	case 0x00:		/* set mode: 80x25 text, or 13h; bit 7 = do not clear */
+		pen = NORMAL;
 		cx = cy = 0;
-		clear_screen(NORMAL);
+		video_mode((al & 0x7f) == 0x13, al >> 7);
+		if (al < 0x80 && (al & 0x7f) != 0x13)
+			clear_screen(NORMAL);
 		break;
 	case 0x01:		/* cursor shape; a terminal can only hide it */
 		if (hidden != !!(count & 0x2000)) {
@@ -262,13 +321,17 @@ void int10(struct frame *f)
 		}
 		break;
 	case 0x0e:
-		con_putc(al);
+		put(al);
 		break;
 	case 0x0f:
-		f->a0 = COLS << 8 | 3;
+		f->a0 = video_graphics() ? 40 << 8 | 0x13 : COLS << 8 | 3;
 		f->a1 = bl;
 		break;
+	default:
+		if (video_int10(f))
+			return;
 	}
+	screen_update(0);
 }
 
 /* ---- keyboard ---- */
@@ -351,15 +414,25 @@ static int peek_key(void)
 	return key = scan_code(c) << 8 | c;
 }
 
+/* INTs run with interrupts off. A program that asks for a key again and again must not stop the
+   clock and the screen */
+static void allow_interrupts(void)
+{
+	csr_set(sstatus, SSTATUS_SIE);
+	csr_clear(sstatus, SSTATUS_SIE);
+	if (stale)
+		screen_update(0);
+}
+
 static int wait_key(void)
 {
 	int k;
 
+	screen_update(1);
 	/* wfi also wakes up when interrupts are off here; they are handled after csr_set */
 	while ((k = peek_key()) < 0) {
 		asm volatile("wfi");
-		csr_set(sstatus, SSTATUS_SIE);
-		csr_clear(sstatus, SSTATUS_SIE);
+		allow_interrupts();
 	}
 	return k;
 }
@@ -371,6 +444,8 @@ int con_peek(void)
 	if (second >= 0)
 		return second;
 	k = peek_key();
+	if (k < 0)
+		allow_interrupts();
 	return k < 0 ? -1 : k & 0xff;
 }
 
@@ -401,6 +476,8 @@ void int16(struct frame *f)
 	case 0x01:
 	case 0x11:
 		k = peek_key();
+		if (k < 0)
+			allow_interrupts();
 		f->a6 = k < 0 ? 0x40 : 0;
 		if (k >= 0)
 			f->a0 = k;

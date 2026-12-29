@@ -51,6 +51,7 @@ void kmain(uint64_t hart, const void *fdt)
 	kprintf("\n\nDOS for RISC-V (JH7110), built " __DATE__ " " __TIME__ "\n");
 	if (fdt_scan(fdt, &bi))
 		kprintf("warning: no valid device tree at %lx\n", (uint64_t)fdt);
+	video_init();
 	ver = sbi_base(0);
 	kprintf("%s, hart %lu, SBI %ld.%ld\n", bi.model, hart, ver >> 24, ver & 0xffffff);
 

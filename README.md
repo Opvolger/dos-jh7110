@@ -21,8 +21,9 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | Step 3a: programs loaded from disk | ✅ | `INT 21h` 4B00h, nested programs, exit codes, floating point |
 | Step 3b: C library and FreeCOM | ✅ | FreeCOM 0.87 is `COMMAND.COM`: batch files, pipes, history, Tab; Ctrl-C works |
 | Step 4: NVMe disk, drive C: | ✅ | 298 MB/s read, 85 MB/s write; files are still right after a reboot |
-| Screen (HDMI) | ⏳ next | step 5, design in `docs/video-and-sound.md` |
-| Keyboard, mouse, sound | — | steps 6 and 7 |
+| Step 5: screen (HDMI) | ✅ | 80x25 text with 16 colours, 320x200 with 256 colours; checked with the capture device |
+| Keyboard and mouse (USB) | ⏳ next | step 6, design in `docs/usb.md` |
+| Sound | — | step 7, design in `docs/video-and-sound.md` |
 | Games: Doom and Doom II | — | step 8, only after steps 5 to 7 |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
@@ -40,11 +41,10 @@ and cannot be recompiled. (The directory name is from the first idea.)
          in the kernel for it
 4. [x] Disk driver, so files survive a reboot: NVMe (the user allowed wiping it). `make formatnvme`
        makes drive C:. Later, if wanted: SD card, starting DOS from the NVMe disk without a network.
-5. [ ] Screen (HDMI), used through the VGA BIOS functions (`INT 10h`).
-   - [ ] HDMI output with a framebuffer (DC8200, HDMI controller and PHY)
-   - [ ] Text mode 80x25 (mode 3), and the DOS console on it next to the serial port
-   - [ ] Graphics mode 13h (320x200, 256 colours, palette), scaled up to the HDMI mode. There is no
-         VGA hardware: programs need a way to ask for the address of the buffer instead of A000h
+5. [x] Screen (HDMI), used through the VGA BIOS functions (`INT 10h`).
+   - [x] HDMI output with a framebuffer (DC8200, HDMI controller and PHY): 640x480 at 60 Hz
+   - [x] Text mode 80x25 (mode 3), and the DOS console on it next to the serial port
+   - [x] Graphics mode 13h (320x200, 256 colours, palette), at double size
 6. [ ] USB keyboard and mouse.
    - [ ] USB host controller, hubs and HID boot protocol
    - [ ] Keyboard: `INT 16h` and the DOS console, plus key press *and release* events for games
@@ -104,6 +104,14 @@ the GPL-2.0-or-later under *Design*.
   moves with relative codes, so the terminal may have more than 25 lines. `INT 16h` turns the escape
   codes of arrow and function keys into scan codes. Bytes from the UART arrive by interrupt in a
   4 KB buffer, so typing ahead works.
+- **HDMI** (`kernel/video.c`): always 640x480; the font is from the kbd package (`kernel/font.c`). The
+  display does not see the CPU cache, so the kernel writes through the uncached copy of the RAM
+  (address + `0x400000000`). Text is drawn at most 50 times per second: the serial port and the
+  programs do not wait for it.
+- **Mode 13h:** there is no VGA memory at A000h. New calls: `INT 10h` AH=F0h returns the address of the
+  320x200 picture in AX, AH=F1h shows it (AL=1: at the vertical blank); 1.7 ms per picture.
+  AX=1010h, 1012h, 1015h, 1017h set and read the palette; pointers are flat, in DX.
+- **Time:** `INT 1Ah` AH=F0h returns microseconds (new), `INT 15h` AH=86h waits.
 - **Drives** (`kernel/disk.c`): A: is the RAM disk. Each GPT partition of the NVMe disk with a name
   that starts with `DOS` is a drive, from C:. Other partitions are never touched. There is no B:.
 - **NVMe** (`kernel/nvme.c`, written from the NVMe specification): one command at a time, polled.
@@ -130,6 +138,7 @@ the GPL-2.0-or-later under *Design*.
 ```text
 Makefile          make / make run / make test / make clean (make help)
 kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry), bios.c (screen, keyboard),
+                  video.c and font.c (HDMI),
                   console.c (UART), sbi.c, fdt.c, disk.c (drives), nvme.c, ramdisk.c
 docs/             designs for the next steps
 freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
@@ -137,7 +146,7 @@ freedos/freecom   submodule: github.com/Opvolger/freecom, branch riscv-support
 disk/             files that are put on the RAM disk
 lib/              start-up code and C library for programs
 programs/         reboot.c, and test programs: test.c (DOS), libtest.c (C library), ctrlc.c, testpipe.c,
-                  crash.c, nvmetest.c
+                  crash.c, nvmetest.c, vidtest.c
 board-tools/      power, serial, U-Boot and HDMI capture tools
 build/ logs/      not in git
 ```
@@ -169,6 +178,8 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make testnvme`: writes files to C:, restarts the board, checks them in DOS and with U-Boot's FAT
   driver. `make formatnvme` **erases the whole NVMe disk** and makes one FAT32 partition of 8 GB with
   the name `DOS`; the rest of the disk stays free.
+- `make testvideo`: compares the HDMI output with what it should be (capture device and python3-pillow
+  needed). The pictures are in `build/screen-*.png`.
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
   (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
 - **Board silent, no U-Boot prompt?** If a test is stopped while the board reboots, nobody stops the
@@ -200,6 +211,8 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 
 ## Open questions
 
+- The capture device shows the picture one line lower than it is in memory; not known if the kernel
+  or the device does that. The capture device also stretches 4:3 to 16:9.
 - Not tested in QEMU: `qemu-system-riscv64` is not installed. The kernel is JH7110 only.
 
 ## Progress log
@@ -240,3 +253,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-29:** Step 4 done: NVMe driver, drive C:. The disk had a LibreELEC system, which was
   erased after the user confirmed that its image still exists. U-Boot is in the SPI flash, so the
   board still starts. Designs for the next steps are made in parallel: `docs/video-and-sound.md`.
+- **2026-12-29:** Step 5 done: HDMI. The register recipe of `docs/video-and-sound.md` worked at the U-Boot
+  prompt at once, also the exact 25.2 MHz pixel clock and the uncached writes. One mistake on the
+  way: DOS asks for a key in a loop with interrupts off, so the clock tick that finishes the
+  drawing never came; `kernel/bios.c` now allows interrupts there.

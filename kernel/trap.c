@@ -79,6 +79,7 @@ void trap(struct frame *f)
 			bios_ticks = 0, bios_days++;
 		next_tick += TICK;
 		sbi_set_timer(next_tick);
+		screen_tick();
 		return;
 	}
 	if (f->scause == (1ull << 63 | 9)) {
@@ -94,6 +95,20 @@ void trap(struct frame *f)
 		if (f->a7 == 0x1a && (f->a0 >> 8 & 0xff) == 0) {	/* get the timer ticks */
 			f->a0 = 0;
 			f->a2 = bios_ticks >> 16, f->a3 = bios_ticks & 0xffff;
+			return;
+		}
+		if (f->a7 == 0x1a && (f->a0 >> 8 & 0xff) == 0xf0) {	/* new: microseconds since the start */
+			f->a0 = csr_read(time) / 4;
+			return;
+		}
+		if (f->a7 == 0x15 && (f->a0 >> 8 & 0xff) == 0x86) {	/* wait CX:DX microseconds */
+			uint64_t end = csr_read(time) + ((f->a2 & 0xffff) << 16 | (f->a3 & 0xffff)) * 4;
+
+			csr_set(sstatus, SSTATUS_SIE);
+			while (csr_read(time) < end)
+				;
+			csr_clear(sstatus, SSTATUS_SIE);
+			f->a6 = 0;
 			return;
 		}
 		if (f->a7 == 0x20) {	/* same as function 00h */
@@ -126,6 +141,8 @@ void trap(struct frame *f)
 		dos_abort();
 	}
 
+	if (video_graphics())
+		video_mode(0, 0);
 	kprintf("\n%s: %s (scause %lx) at %lx, address %lx\n",
 		from_user ? "Program error" : "KERNEL PANIC",
 		f->scause < sizeof(causes) / sizeof(*causes) ? causes[f->scause] : "trap",
