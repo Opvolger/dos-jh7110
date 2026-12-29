@@ -27,7 +27,8 @@ PROG_CFLAGS := -std=gnu11 -Os -g -Wall -Wextra -Werror -ffreestanding -fPIE -mno
 PROG_LDFLAGS := -nostdlib -static-pie -Wl,--no-dynamic-linker,-z,norelro,--build-id=none \
 	-Wl,--gc-sections,-s,-z,stack-size=0x10000,--hash-style=gnu
 PROGRAMS := build/programs/COMMAND.COM build/programs/TEST.EXE build/programs/CRASH.EXE \
-	build/programs/LIBTEST.EXE build/programs/CTRLC.EXE build/programs/REBOOT.COM build/programs/TESTPIPE.EXE
+	build/programs/LIBTEST.EXE build/programs/CTRLC.EXE build/programs/REBOOT.COM build/programs/TESTPIPE.EXE \
+	build/programs/NVMETEST.EXE
 
 # COMMAND.COM is FreeCOM. Its messages are a "resource" at the end of the file, made by its own
 # tools, which run on this computer. Its printf replaces that of our C library.
@@ -94,6 +95,7 @@ $(eval $(call program,LIBTEST.EXE,libtest))
 $(eval $(call program,CTRLC.EXE,ctrlc))
 $(eval $(call program,REBOOT.COM,reboot))
 $(eval $(call program,TESTPIPE.EXE,testpipe))
+$(eval $(call program,NVMETEST.EXE,nvmetest))
 .PRECIOUS: build/programs/%.o
 run: all			## load and run on the board (at the U-Boot prompt)
 	python3 -I board-tools/run.py build/kernel.img build/disk.img
@@ -105,9 +107,13 @@ build/disk16.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS)
 	board-tools/mkdisk.sh $@ 16384 16
 build/disk32.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS)
 	board-tools/mkdisk.sh $@ 40960 32
+testnvme: all			## test drive C: on the NVMe disk, with a reboot
+	python3 -I board-tools/run.py --test-nvme build/kernel.img build/disk.img
+formatnvme: all			## ERASE the NVMe disk and make drive C: on it
+	python3 -I board-tools/run.py --format-nvme build/kernel.img build/disk.img
 clean:				## remove build/
 	rm -rf build
 help:
 	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
-.PHONY: all run test test16 test32 clean help
+.PHONY: all run test test16 test32 testnvme formatnvme clean help
 -include $(FC_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)

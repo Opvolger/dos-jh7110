@@ -61,8 +61,17 @@ struct bootinfo {
 int fdt_scan(const void *fdt, struct bootinfo *bi);
 
 /* ramdisk.c */
-int ramdisk_init(uint64_t start, uint64_t end);	/* returns the number of disks */
+int ramdisk_init(uint64_t start, uint64_t end);	/* returns 0 if there is none */
+int ramdisk_rw(int write, uint32_t lba, void *buf, uint32_t count);
 void ramdisk_dump_changes(void);
+
+/* nvme.c; functions return 0 if ok */
+int nvme_init(void);
+int nvme_rw(int write, uint64_t lba, void *buf, uint32_t count);
+void nvme_shutdown(void);
+
+/* disk.c */
+unsigned int disk_init(uint64_t ram_start, uint64_t ram_end);	/* returns the drives: bit 0 = A: */
 
 /* trap.c */
 #define TICKS_PER_DAY 0x1800B0

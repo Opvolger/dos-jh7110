@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Drive A: a disk image that U-Boot loaded into RAM */
 #include "kernel.h"
-#include "riscv.h"
 
 #define MAX_SECTORS (1u << 21)		/* 1 GB, for the list of changed sectors */
 
@@ -18,9 +17,9 @@ int ramdisk_init(uint64_t start, uint64_t end)
 	return sectors != 0;
 }
 
-int disk_rw(int unit, int write, unsigned int lba, void *buf, unsigned int count)
+int ramdisk_rw(int write, uint32_t lba, void *buf, uint32_t count)
 {
-	if (unit != 0 || lba >= sectors || count > sectors - lba)
+	if (lba >= sectors || count > sectors - lba)
 		return -1;
 	if (!write) {
 		memcpy(buf, disk + 512ul * lba, 512ul * count);

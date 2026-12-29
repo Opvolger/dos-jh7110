@@ -37,6 +37,7 @@ void restart(void)
 {
 	if (testing)
 		ramdisk_dump_changes();
+	nvme_shutdown();
 	reboot();
 }
 
@@ -65,7 +66,7 @@ void kmain(uint64_t hart, const void *fdt)
 
 	timer_init();
 	uart_init(hart);
-	dos_init(_end, (void *)top, ramdisk_init(bi.initrd, bi.initrd_end));
+	dos_init(_end, (void *)top, disk_init(bi.initrd, bi.initrd_end));
 
 	/* no RTC yet: dostime=YYYYMMDDhhmmss from the boot arguments */
 	p = arg(bi.args, "dostime");

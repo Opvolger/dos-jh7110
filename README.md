@@ -20,8 +20,9 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | Step 2: FreeDOS core on a RAM disk | ✅ | files, directories, memory, handles; FAT12, FAT16 and FAT32 |
 | Step 3a: programs loaded from disk | ✅ | `INT 21h` 4B00h, nested programs, exit codes, floating point |
 | Step 3b: C library and FreeCOM | ✅ | FreeCOM 0.87 is `COMMAND.COM`: batch files, pipes, history, Tab; Ctrl-C works |
-| Disk driver | ⏳ next | step 4 |
-| Screen, keyboard, mouse, sound | — | steps 5 to 7 |
+| Step 4: NVMe disk, drive C: | ✅ | 298 MB/s read, 85 MB/s write; files are still right after a reboot |
+| Screen (HDMI) | ⏳ next | step 5, design in `docs/video-and-sound.md` |
+| Keyboard, mouse, sound | — | steps 6 and 7 |
 | Games: Doom and Doom II | — | step 8, only after steps 5 to 7 |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
@@ -37,8 +38,8 @@ and cannot be recompiled. (The directory name is from the first idea.)
          `io.h`, `dir.h`, `conio.h` with the names of Borland and Watcom C
    - [x] FreeCOM (github.com/FDOS/freecom) as `COMMAND.COM`, with `INT 10h`, `INT 16h` and `INT 23h`
          in the kernel for it
-4. [ ] Disk driver, so files survive a reboot. **NVMe first** (the user allows wiping it, nothing
-       on it needs to be kept), SD card later.
+4. [x] Disk driver, so files survive a reboot: NVMe (the user allowed wiping it). `make formatnvme`
+       makes drive C:. Later, if wanted: SD card, starting DOS from the NVMe disk without a network.
 5. [ ] Screen (HDMI), used through the VGA BIOS functions (`INT 10h`).
    - [ ] HDMI output with a framebuffer (DC8200, HDMI controller and PHY)
    - [ ] Text mode 80x25 (mode 3), and the DOS console on it next to the serial port
@@ -61,7 +62,6 @@ and cannot be recompiled. (The directory name is from the first idea.)
 
 | For | Source | License | Notes |
 | --- | --- | --- | --- |
-| NVMe, PCIe | U-Boot, `drivers/nvme`, `drivers/pci` | check per file | works on this board in U-Boot |
 | HDMI picture | `~/code/linux-drm-jh7110/linux-7.4`: `drivers/gpu/drm/verisilicon/`, `drivers/gpu/drm/bridge/*inno-hdmi.c`, `drivers/phy/phy-inno-hdmi.c`, `drivers/phy/starfive/phy-jh7110-inno-hdmi.c`, `drivers/soc/starfive/jh7110-hdmi-subsystem.c` | mostly GPL-2.0-only | works in Linux on the VisionFive 2; take the register sequences, not the DRM framework |
 | HDMI sound | same project: patches 0040 to 0042, `sound/soc/dwc/dwc-i2s.c` | GPL-2.0-only | works there; `board-tools/hdmi-audio-test.sh` shows how to check sound with the capture card |
 | USB, hubs, keyboard | U-Boot, `drivers/usb/host/xhci*.c`, `common/usb.c`, `usb_hub.c`, `usb_kbd.c` | GPL-2.0+ | first choice; the mouse is a small addition (HID boot protocol) |
@@ -104,6 +104,12 @@ the GPL-2.0-or-later under *Design*.
   moves with relative codes, so the terminal may have more than 25 lines. `INT 16h` turns the escape
   codes of arrow and function keys into scan codes. Bytes from the UART arrive by interrupt in a
   4 KB buffer, so typing ahead works.
+- **Drives** (`kernel/disk.c`): A: is the RAM disk. Each GPT partition of the NVMe disk with a name
+  that starts with `DOS` is a drive, from C:. Other partitions are never touched. There is no B:.
+- **NVMe** (`kernel/nvme.c`, written from the NVMe specification): one command at a time, polled.
+  Writes use FUA, so they are on the disk when DOS goes on and the power may go off. The kernel
+  uses the PCIe set-up of U-Boot, so `pci enum` must run before `booti` (`run.py` does it). It
+  checks the PCIe clocks and resets first, because access without them hangs the CPU.
 - **Ctrl-C** (`INT 23h`): the vector points to a C function `int handler(void)` in the program, called
   in U-mode; it may use DOS. It returns 0 to go on (DOS starts the interrupted call again) or 1 to
   end the program. Without a handler the program ends.
@@ -124,13 +130,14 @@ the GPL-2.0-or-later under *Design*.
 ```text
 Makefile          make / make run / make test / make clean (make help)
 kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry), bios.c (screen, keyboard),
-                  console.c (UART), sbi.c, fdt.c, ramdisk.c
+                  console.c (UART), sbi.c, fdt.c, disk.c (drives), nvme.c, ramdisk.c
+docs/             designs for the next steps
 freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
 freedos/freecom   submodule: github.com/Opvolger/freecom, branch riscv-support
 disk/             files that are put on the RAM disk
 lib/              start-up code and C library for programs
 programs/         reboot.c, and test programs: test.c (DOS), libtest.c (C library), ctrlc.c, testpipe.c,
-                  crash.c
+                  crash.c, nvmetest.c
 board-tools/      power, serial, U-Boot and HDMI capture tools
 build/ logs/      not in git
 ```
@@ -159,6 +166,9 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make test`: build, load, run and check; ends back at the U-Boot prompt. About 70 seconds. The board
   may be in DOS (it types `reboot`) or at the U-Boot prompt.
   Changed sectors come back over serial, and the resulting image is checked with `fsck.fat`.
+- `make testnvme`: writes files to C:, restarts the board, checks them in DOS and with U-Boot's FAT
+  driver. `make formatnvme` **erases the whole NVMe disk** and makes one FAT32 partition of 8 GB with
+  the name `DOS`; the rest of the disk stays free.
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
   (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
 - **Board silent, no U-Boot prompt?** If a test is stopped while the board reboots, nobody stops the
@@ -227,3 +237,6 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   archive); FreeCOM compared with `0xffff` where it meant -1; the UART interrupt never stopped until
   the "busy" and "timeout without data" states of the DesignWare UART were cleared (there is a fallback
   to polling now); and FreeCOM dropped the first key after a program that was stopped with Ctrl-C.
+- **2026-12-29:** Step 4 done: NVMe driver, drive C:. The disk had a LibreELEC system, which was
+  erased after the user confirmed that its image still exists. U-Boot is in the SPI flash, so the
+  board still starts. Designs for the next steps are made in parallel: `docs/video-and-sound.md`.

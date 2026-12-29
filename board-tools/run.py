@@ -1,15 +1,17 @@
 """Load the kernel and a disk image into RAM (TFTP, or serial YMODEM if that fails) and start it.
-usage: run.py [--test] build/kernel.img build/disk.img
-Nothing is written to a disk of the board. TFTP serves the project root (TFTP_SERVER overrides
+usage: run.py [--test | --test-nvme | --format-nvme] build/kernel.img build/disk.img
+Only --format-nvme writes to the NVMe disk from here: it ERASES the disk and makes one FAT32
+partition "DOS" of 8 GB, drive C:. TFTP serves the project root (TFTP_SERVER overrides
 the address). The board must be in DOS, at the U-Boot prompt, or booting (autoboot is interrupted).
 --test: run the self test and some shell commands, then apply the changed sectors to a copy of the
-image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at the U-Boot prompt."""
-import datetime, os, re, subprocess, sys, time
+image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at the U-Boot prompt.
+--test-nvme: write files to C:, reboot, check them in DOS and in U-Boot."""
+import datetime, os, re, subprocess, sys, time, zlib
 import serial
 
 args = sys.argv[1:]
 test = '--test' in args
-kernel, disk = [a for a in args if a != '--test']
+kernel, disk = [a for a in args if a[:2] != '--']
 PORT, PROMPT = '/dev/ttyUSB0', b'StarFive # '
 KADDR, DADDR = 0x40200000, 0x48000000
 s = serial.Serial(PORT, 115200, timeout=0.02)
@@ -63,13 +65,48 @@ def load(img, addr):
     os.set_blocking(s.fileno(), False)
     wait(PROMPT, 10)
 
+def boot():
+    global now, network
+    network = None		# U-Boot has just started
+    load(disk, DADDR)
+    load(kernel, KADDR)
+    cmd('pci enum')		# the kernel uses the PCIe set-up of U-Boot
+    now = datetime.datetime.now()
+    cmd(f'setenv bootargs dostime={now:%Y%m%d%H%M%S}' + (' dostest=1' if test else ''))
+    cmd(f'booti {KADDR:#x} {DADDR:#x}:{os.path.getsize(disk):x} ${{fdtcontroladdr}}', b'DOS for RISC-V', 25)
+
+def format_nvme():
+    """make the partition table and an empty file system in a sparse file; write the used parts"""
+    out = cmd('pci enum; nvme scan; nvme info')
+    sectors = int(re.search(rb'\((\d+) x 512\)', out)[1])
+    img, start, size = 'build/nvme.img', 2048, 8 << 21
+    if os.path.exists(img): os.remove(img)
+    with open(img, 'wb') as f: f.truncate(sectors * 512)
+    subprocess.run(['sfdisk', '-q', img], check=True, text=True, input='label: gpt\n'
+        f'start={start}, size={size}, name=DOS, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n')
+    subprocess.run(['mkfs.fat', '-F', '32', '-s', '32', '-n', 'DOS', f'--offset={start}', '-h', str(start),
+                    img, str(size // 2)], check=True, stdout=subprocess.DEVNULL)
+    with open(img, 'rb') as f:
+        f.seek(start * 512); b = f.read(512)
+        used = start + int.from_bytes(b[14:16], 'little') + b[16] * int.from_bytes(b[36:40], 'little') + b[13]
+        for name, first, n in (('head', 0, used), ('tail', sectors - 33, 33)):
+            f.seek(first * 512); data = f.read(n * 512)
+            open(f'build/nvme-{name}.img', 'wb').write(data)
+            load(f'build/nvme-{name}.img', DADDR)
+            out = cmd(f'nvme write {DADDR:#x} {first:#x} {n:#x}', t=60)
+            if b'OK' not in out: sys.exit('*** nvme write failed')
+            cmd(f'mw.b {DADDR:#x} 0 {n * 512:#x}; nvme read {DADDR:#x} {first:#x} {n:#x}', t=60)
+            if f'==> {zlib.crc32(data):08x}'.encode() not in cmd(f'crc32 {DADDR:#x} {n * 512:#x}', b'StarFive # '):
+                sys.exit('*** the disk has other data than was written')
+    os.remove(img)
+    cmd('nvme scan; nvme part; fatinfo nvme 0:1; ls nvme 0:1')
+
 to_prompt(40)
-load(disk, DADDR)
-load(kernel, KADDR)
-now = datetime.datetime.now()
-cmd(f'setenv bootargs dostime={now:%Y%m%d%H%M%S}' + (' dostest=1' if test else ''))
-cmd(f'booti {KADDR:#x} {DADDR:#x}:{os.path.getsize(disk):x} ${{fdtcontroladdr}}', b'DOS for RISC-V', 25)
-if not test: sys.exit(0)
+if '--format-nvme' in args:
+    format_nvme()
+    sys.exit(0)
+boot()
+if not test and '--test-nvme' not in args: sys.exit(0)
 
 def check(ok, what):
     if not ok: bad.append(what)
@@ -80,7 +117,7 @@ def prompt(t):
     while True:
         d = s.read(4096)
         b += d
-        if not d and re.search(rb'(^|\r\n|\x1b\[\d+A)A:\\[A-Z0-9_.\\]*>$', b): break
+        if not d and re.search(rb'(^|\r\n|\x1b\[\d+A)[A-Z]:\\[A-Z0-9_.\\]*>$', b): break
         if b'KERNEL PANIC' in b: wait(b'Press a key to reboot', 5)
         if time.time() > end: sys.exit(f'\n*** TIMEOUT waiting for the DOS prompt')
         sys.stdout.write(d.decode(errors='replace')); sys.stdout.flush()
@@ -98,6 +135,40 @@ def dos(line, *expect, t=15, keys=None):
     out += prompt(t)
     for e in expect: check(e.encode() in out, f'{line}: {e}')
     return out
+def test_nvme():
+    want = open('build/programs/COMMAND.COM', 'rb').read()
+    prompt(30)
+    dos('c:')
+    dos('if exist t\\kept.txt del t\\kept.txt')	# from the last time
+    dos('md t')
+    dos('copy /y a:*.* t', 'COMMAND.COM', t=30)
+    dos('cd t')
+    dos('nvmetest w', '\r\n0 failures', t=60)
+    dos('ren readme.txt kept.txt')
+    dos('del crash.exe')
+    dos('dir', 'KEPT', 'bytes free')
+    type_line('reboot')
+    to_prompt(60)
+    boot()
+    prompt(30)
+    dos('dir c:\\t', 'KEPT')
+    dos('type c:\\t\\kept.txt', 'Welcome to DOS on RISC-V')
+    dos('if exist c:\\t\\crash.exe echo STILL THERE')
+    check(b'\r\nSTILL THERE' not in log, 'crash.exe deleted')
+    dos('c:')
+    dos('cd \\t')
+    dos('nvmetest r', '\r\n0 failures', t=60)
+    dos('libtest', '\r\n0 failures', t=30)	# a program from C:
+    type_line('reboot')
+    to_prompt(60)
+    cmd('pci enum; nvme scan')			# is it also right for another FAT driver?
+    out = cmd(f'load nvme 0:1 {DADDR:#x} /t/COMMAND.COM; crc32 {DADDR:#x} {len(want):#x}', t=20)
+    check(f'==> {zlib.crc32(want):08x}'.encode() in out, 'COMMAND.COM read by U-Boot')
+
+if '--test-nvme' in args:
+    test_nvme()
+    print('FAILED: ' + '; '.join(bad) if bad else 'ALL CHECKS PASSED, board is back in U-Boot')
+    sys.exit(bool(bad))
 out = prompt(30)
 check(b'FreeCom version' in out and b'Welcome to DOS on RISC-V' in out, 'start, AUTOEXEC.BAT')
 out = dos('test', '\r\n0 failures', t=60)
