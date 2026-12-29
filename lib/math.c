@@ -139,6 +139,9 @@ double atan2(double y, double x)
 	return atan(y / x) + (x > 0 ? 0 : y < 0 ? -M_PI : M_PI);
 }
 
+double asin(double x) { return atan2(x, sqrt((1 - x) * (1 + x))); }
+double acos(double x) { return atan2(sqrt((1 - x) * (1 + x)), x); }
+
 /* ---- powers and logarithms ---- */
 
 double exp(double x)

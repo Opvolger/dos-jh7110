@@ -11,6 +11,8 @@ void *realloc(void *p, size_t n);
 void free(void *p);
 _Noreturn void exit(int code);
 _Noreturn void _exit(int code);
+int putenv(char *s);		/* always fails: the environment of a program is fixed */
+#define _Exit _exit
 _Noreturn void abort(void);
 int atexit(void (*f)(void));
 char *getenv(const char *name);

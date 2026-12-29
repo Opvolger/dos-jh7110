@@ -1,7 +1,7 @@
 # DOS for RISC-V on the JH7110 (VisionFive 2 Lite)
 
 FreeDOS, ported to RISC-V, runs on the bare metal of a StarFive VisionFive 2 Lite: HDMI picture and sound,
-USB keyboard and mouse, an NVMe disk as drive C:, Doom and Quake. No Linux and no x86 emulator are involved.
+USB keyboard and mouse, an NVMe disk as drive C:, Doom, Quake and Quake II. No Linux and no x86 emulator are involved.
 
 **Want to try it? See [Try it yourself](#try-it-yourself).** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
 and the diary of the project. Most of the work was done by Claude Code, with the owner of the board.
@@ -13,7 +13,7 @@ and the diary of the project. Most of the work was done by Claude Code, with the
 ## Goal
 
 Run DOS natively, on the bare metal of a StarFive JH7110 board: a RISC-V port of FreeDOS, with the
-screen, sound, keyboard, mouse and disk of the board, good enough to play Doom, Doom II and Quake. No Linux and
+screen, sound, keyboard, mouse and disk of the board, good enough to play Doom, Doom II, Quake and Quake II. No Linux and
 **no x86 emulator** (decided by the user). DOS programs are RISC-V programs that we compile ourselves;
 existing x86 programs do not run.
 
@@ -32,6 +32,7 @@ existing x86 programs do not run.
 | Step 7: sound (HDMI) | ✅ | 48 kHz stereo, `INT 66h`, beep; checked with the capture device |
 | Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
 | Step 9: Quake | ✅ | with sound, 320x240 to 1280x1024; `-timedemo demo1`: 65 pictures/s at 640x480, 28 at 1024x768. The controls are not tried on the board yet |
+| Step 10: Quake II | ✅ | with sound and films, 320x240 to 1280x1024; `-timedemo demo1`: 48 pictures/s at 640x480, 23 at 1024x768. No music yet |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
@@ -142,6 +143,32 @@ On the board: `c:`, `cd \quake`, `quake`. The mission packs: `quake -hipnotic`, 
 | 1024x768 | 28 |
 | 1280x720 | 25 |
 | 1280x1024 | 17 |
+
+### 7. Quake II
+
+Quake II needs the directory `baseq2` with `PAK0.PAK`. Give the directory that has it:
+
+```bash
+make installquake2 QUAKE2="/path/to/Quake 2"                 # without QUAKE2: the Steam version
+make installquake2 PARTS=pak0                                # without the films and the other PAK files
+make installquake2 PARTS=none                                # only a new QUAKE2.EXE
+```
+
+It copies 360 MB in three parts, which takes about 11 minutes. On the board: `c:`, `cd \quake2`, `quake2`. F6 saves and F9
+loads quickly. The size of the picture is in the menu under *Video*, or use `-width 1024`. Speed of
+`quake2 -width W -height H -timedemo demo1`, with sound:
+
+| Size | Pictures per second |
+| --- | --- |
+| 320x240 | 101 |
+| 640x400 | 56 |
+| 640x480 | 48 |
+| 800x600 | 34 |
+| 1024x768 | 23 |
+| 1280x720 | 21 |
+| 1280x1024 | 15 |
+
+There is no music and no network play yet, and the mission packs do not work: each of them needs its own program.
 
 ### If something goes wrong
 
@@ -257,7 +284,9 @@ code, the BIOS below it, and 16-bit memory addresses. So those are the parts tha
    key, tell the time. Those call our interrupts. Sound effects and music are mixed by the program itself.
 6. **Quake.** `quakegeneric` in the same way. Its software renderer draws directly in the picture of the kernel, in
    every size that the VESA functions offer.
-7. **Testing at each step.** A script loads the new version over the network, types commands on the serial
+7. **Quake II.** `quake2generic` in the same way. The original loads its renderer and the rules of the game as
+   separate libraries; here they are parts of one program.
+8. **Testing at each step.** A script loads the new version over the network, types commands on the serial
    port and checks the answers. A capture device looks at the HDMI picture and listens to the sound. Doom and the USB
    driver were first tested on a PC, so both worked on the board at the first try.
 
@@ -300,13 +329,18 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
 9. [x] Quake: `games/quakegeneric`, with sound effects and a choice of the picture size. The user owns it on Steam
        (`Quake/Id1/PAK0.PAK`, `PAK1.PAK`; the same rule: never commit game data or pictures).
    - [ ] By hand: play it with the USB keyboard and mouse
-   - [ ] Music, if wanted: it was on the CD, so it is not in the PAK files
+10. [x] Quake II: `games/quake2generic`, with sound effects and films (Steam: `Quake 2/baseq2`; the same rule).
+   - [ ] By hand: play it with the USB keyboard and mouse
+   - [ ] The mission packs, as separate programs
+11. [ ] Network (the user prefers this to music in the Quakes): driver for the Ethernet controller of the JH7110,
+       a packet driver interface, TCP/IP from an existing project; first goal: DHCP and `ping`, then the games over UDP.
 
 ### Sources of the drivers
 
 HDMI: registers from `~/code/linux-drm-jh7110` (see `docs/video-and-sound.md`). USB: written from the
 specifications, with the order of U-Boot's `xhci.c` (GPL-2.0+). Doom: github.com/ozkl/doomgeneric (GPL-2.0).
 Quake: github.com/erysdren/quakegeneric, and the sound mixer from github.com/id-Software/Quake (both GPL-2.0-or-later).
+Quake II: github.com/ozkl/quake2generic (GPL-2.0-or-later).
 
 **License:** copying GPL-2.0-only code from Linux makes the combined kernel GPL-2.0-only, instead of
 the GPL-2.0-or-later under *Design*.
@@ -392,7 +426,7 @@ the GPL-2.0-or-later under *Design*.
   on x86. On-disk structures (FAT, BPB, directory entries) must keep their exact layout.
 - **Why FreeDOS, not MS-DOS 4.0** (MIT): MS-DOS 4.0 has ~383,000 lines of assembler, the FreeDOS
   kernel repository ~20,000, next to ~28,000 lines of C.
-- License: GPL-2.0-or-later, as FreeDOS (`COPYING`). Doom is GPL-2.0, Quake GPL-2.0-or-later.
+- License: GPL-2.0-or-later, as FreeDOS (`COPYING`). Doom is GPL-2.0, Quake and Quake II GPL-2.0-or-later.
 
 ## Project layout
 
@@ -406,7 +440,8 @@ freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-su
 freedos/freecom   submodule: github.com/Opvolger/freecom, branch riscv-support
 games/doomgeneric submodule: github.com/Opvolger/doomgeneric, branch riscv-support
 games/quakegeneric submodule: github.com/Opvolger/quakegeneric, branch riscv-support
-games/test/       runs DOOM.EXE and QUAKE.EXE on the build machine (RISC-V user emulation) and compares every picture of Doom
+games/quake2generic submodule: github.com/Opvolger/quake2generic, branch riscv-support
+games/test/       runs DOOM.EXE, QUAKE.EXE and QUAKE2.EXE on the build machine (RISC-V user emulation) and compares every picture of Doom
 tests/            host tests of the keyboard and USB code
 disk/             files that are put on the RAM disk
 lib/              start-up code and C library for programs
@@ -417,7 +452,7 @@ build/ logs/      not in git
 ```
 
 **The forks:** RISC-V changes to FreeDOS go on branch `riscv-support`. Remotes in the submodules:
-`origin` = the fork, `upstream` = FDOS/kernel, FDOS/freecom, ozkl/doomgeneric or erysdren/quakegeneric (push disabled). Other open source code
+`origin` = the fork, `upstream` = FDOS/kernel, FDOS/freecom, ozkl/doomgeneric, erysdren/quakegeneric or ozkl/quake2generic (push disabled). Other open source code
 may be forked in the same way (decided by the user): keep changes to existing files small, so that
 upstream can be merged.
 
@@ -426,7 +461,7 @@ directories are in `.git/modules/`:
 
 ```bash
 for m in freedos/kernel:freedos-kernel freedos/freecom:freecom games/doomgeneric:doomgeneric \
-         games/quakegeneric:quakegeneric; do
+         games/quakegeneric:quakegeneric games/quake2generic:quake2generic; do
   d=${m%%:*}
   git -C $d config user.email "$(git config user.email)"
   git -C $d config core.sshCommand "$(git config core.sshCommand)"
@@ -454,7 +489,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   each change of the kernel or the programs**, else a cold start gives the old version.
 - `make installdoom`: DOS copies Doom and the WAD files from a RAM disk to `C:\DOOM` and `C:\DOOM2`.
   Start: `c:`, `cd \doom`, `doom`. Speed: `doom -timedemo demo1`.
-- `make installquake`: the same for Quake, in `C:\QUAKE`.
+- `make installquake`, `make installquake2`: the same for Quake and Quake II, in `C:\QUAKE` and `C:\QUAKE2`.
 - **Do not make directories on C: with U-Boot's `fatmkdir`:** they get a short name with `~1`.
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
   (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
@@ -565,3 +600,8 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   one sample, because the kernel counts at 48000 Hz and Quake at 44100 Hz; Quake then skipped 0.4 s of every sound. It was
   not seen on the PC, where the test tool counts exactly. Fixed: recordings of two effects are now equal to the
   originals over their whole length.
+- **2026-12-30:** Step 10: Quake II runs on the board with picture, sound and films. Levels, saving and loading, `-timedemo`
+  and the first film were tried there; the menus and 41 of the levels only on the PC.
+- **2026-12-30:** The user heard no sound in Quake II. The C version of id Software's mixer has `>> 11` where `>> 3` is needed,
+  so sounds of 8 bits were always silent. The tests had only looked at the picture. Fixed: recordings of two effects on the
+  board are equal to the originals. The volume was too loud and is now 0.4.

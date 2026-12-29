@@ -14,3 +14,7 @@
 	path = games/quakegeneric
 	url = https://github.com/Opvolger/quakegeneric.git
 	branch = riscv-support
+[submodule "games/quake2generic"]
+	path = games/quake2generic
+	url = https://github.com/Opvolger/quake2generic.git
+	branch = riscv-support

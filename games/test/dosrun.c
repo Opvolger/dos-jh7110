@@ -87,7 +87,7 @@ static ul number(const char **s, int base)
 static const char *dir = ".", *out;
 static ul first = 1, last = 0, step = 1, max_frames = ~0ul;
 static int real_time, verbose, zeros, frames_fd = -1, sound_fd = -1;
-static ul vtime = 1000000, frame;		/* microseconds; frames shown */
+static ul vtime = 1000000, frame, asked;		/* microseconds; frames shown */
 static uint8_t screen[1280 * 1024] __attribute__((aligned(16))), palette[768];
 static int mode = 3, width = 320, lines = 200;
 static uint8_t cells[25][80][2];
@@ -103,8 +103,11 @@ static uint8_t sigstack[65536] __attribute__((aligned(16)));
 static ul now(void)
 {
 	struct { long s, ns; } t;
-	if (!real_time)
+	if (!real_time) {
+		if (++asked > 1000)		/* the program waits for the clock */
+			vtime += 100;
 		return vtime;
+	}
 	S3(113, 1, &t, 0);
 	return t.s * 1000000 + t.ns / 1000;
 }
@@ -123,6 +126,13 @@ static void end(int code)
 	say_num("dosrun: frames shown: ", frame, 10);
 	say_num("dosrun: exit code ", code & 255, 10);
 	l_exit(code & 255);
+}
+
+/* DOS gives an error for these, so the file is not found */
+static char *bad_name(const char *why, const char *name)
+{
+	say("dosrun: "), say(why), say(name), say("\n");
+	return "/no such directory/x";
 }
 
 /* a DOS name to a Linux name; checks that DOS would accept it */
@@ -148,7 +158,7 @@ static char *path(const char *name)
 		}
 		for (; *s && *s != '\\' && *s != '/'; s++) {
 			if (*s == '.' && ext >= 0)
-				die("two dots in the name ", name);
+				return bad_name("two dots in the name ", name);
 			if (*s == '.')
 				ext = 0;
 			else if (ext >= 0)
@@ -156,11 +166,11 @@ static char *path(const char *name)
 			else
 				n++;
 			if (*(const uint8_t *)s < 33 || *s == '"' || *s == '*' || *s == '?')
-				die("bad character in the name ", name);
+				return bad_name("bad character in the name ", name);
 			*d++ = upper(*s);
 		}
 		if (n < 1 || n > 8 || ext > 3)
-			die("not an 8.3 name: ", name);
+			return bad_name("not an 8.3 name: ", name);
 	}
 	*d = 0;
 	return start;
@@ -172,6 +182,7 @@ static void show(void)
 	ul h = 14695981039346656037ul, k = h;
 
 	frame++;
+	asked = 0;
 	vtime += 28572;
 	if (frames_fd >= 0) {
 		for (int i = 0; i < 768; i++)
@@ -240,17 +251,36 @@ static int fits(const char *p, const char *n)
 }
 
 static uint8_t *dta;
-static int find(const char *pattern)
+/* first: a new search; else the next name of the last one */
+static int find(const char *pattern, int first)
 {
-	static uint8_t list[65536];
-	int fd = l_open(dir, 0200000);			/* O_DIRECTORY */
-	long n = S3(61, fd, list, sizeof(list));
+	static uint8_t list[65536], *e;
+	static long n;
+	static char where[256], *names;
+	int fd;
 
-	l_close(fd);
-	for (uint8_t *e = list; e < list + n; e += *(uint16_t *)(e + 16)) {
+	if (first) {
+		names = where;
+		add(where, pattern);
+		for (char *p = where; *p; p++) if (*p == '/' || *p == '\\' || *p == ':') names = p + 1;
+		char c = *names;
+		*names = 0;
+		fd = l_open(path(where), 0200000);	/* O_DIRECTORY */
+		*names = c;
+		if (fd < 0) return n = 0;
+		n = S3(61, fd, list, sizeof(list));
+		l_close(fd);
+		e = list;
+	}
+	while (n && e < list + n) {
 		const char *name = (char *)e + 19;
-		if (!fits(pattern, name) || len(name) > 12) continue;
-		fd = l_open(path(name), L_RDONLY);
+		char full[300];
+
+		e += *(uint16_t *)(e + 16);
+		if (!fits(names, name) || len(name) > 12) continue;
+		add(full, where);
+		add(full + (names - where), name);
+		fd = l_open(path(full), L_RDONLY);
 		struct ffblk *f = (struct ffblk *)dta;
 		f->ff_attrib = 0x20, f->ff_fdate = (2026 - 1980) << 9 | 12 << 5 | 29, f->ff_ftime = 12 << 11;
 		f->ff_fsize = l_seek(fd, 0, 2);
@@ -289,7 +319,7 @@ static void int21(struct sigregs *r)
 		if (n >= 0) l_close(n);
 		return;
 	case 0x47: *(char *)r->a4 = 0; return;
-	case 0x4e: if (!find(name)) fail(r, 18); return;
+	case 0x4e: case 0x4f: if (!find(name, ah == 0x4e)) fail(r, 18); return;
 	case 0x57: r->a3 = (2026 - 1980) << 9 | 12 << 5 | 29, r->a2 = 12 << 11; return;
 	case 0x2a: r->a2 = 2026, r->a3 = 12 << 8 | 29, r->a0 = 2; return;
 	case 0x2c: r->a2 = 12 << 8, r->a3 = 0; return;

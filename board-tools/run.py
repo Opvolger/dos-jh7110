@@ -63,7 +63,7 @@ def load(img, addr):
                 u.connect((board[1].decode(), 69))
                 cmd('setenv serverip ' + os.environ.get('TFTP_SERVER', u.getsockname()[0]))
         cmd('setenv tftptimeout 1000; setenv tftptimeoutcountmax 2')
-    if network and b'Bytes transferred' in cmd(f'tftpboot {addr:#x} {img}', t=120):
+    if network and b'Bytes transferred' in cmd(f'tftpboot {addr:#x} {img}', t=120 + os.path.getsize(img) // 400000):
         return
     network = False
     print('\n*** TFTP failed (firewall? see README), loading over serial')
@@ -252,7 +252,7 @@ def install():
     for d in sorted(dirs):
         copy, d = any(os.path.dirname(f) == d for f in files), d.replace('/', '\\')
         dos(f'if not exist c:\\{d}\\nul md c:\\{d}')
-        if copy: dos(f'copy /y a:\\{d}\\*.* c:\\{d}', '=>', t=60)
+        if copy: dos(f'copy /y a:\\{d}\\*.* c:\\{d}', '=>', t=60 + os.path.getsize(disk) // 1000000)
         dos(f'dir c:\\{d}')
     type_line('reboot')
     to_prompt(60)

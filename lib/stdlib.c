@@ -80,6 +80,13 @@ join_next:
 	}
 }
 
+int putenv(char *s)
+{
+	(void)s;
+	errno = ENOMEM;
+	return -1;
+}
+
 void *malloc(size_t n)
 {
 	if (n > PTRDIFF_MAX - 0x20000) {
@@ -131,8 +138,19 @@ void *realloc(void *p, size_t n)
 	if (!p)
 		return malloc(n);
 	old = ((struct block *)p - 1)->size - HEADER;
-	if (n <= old)
+	if (n <= old) {				/* give a large rest back */
+		struct block *b = (struct block *)p - 1;
+
+		n = (n + HEADER + 15) & ~15ul;
+		if (b->size >= n + 4096) {
+			struct block *rest = (struct block *)((char *)b + n);
+
+			rest->size = b->size - n;
+			b->size = n;
+			free(rest + 1);
+		}
 		return p;
+	}
 	q = malloc(n);
 	if (q) {
 		memcpy(q, p, old);

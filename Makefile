@@ -136,6 +136,20 @@ build/games/quake/%.o: $(QG)/%.c Makefile
 	$(CC) $(QUAKE_CFLAGS) -c $< -o $@
 build/games/QUAKE.EXE: $(QUAKE_OBJ) build/lib/libc.a
 	$(CC) $(PROG_LDFLAGS) -Wl,-z,stack-size=0x200000 -Wl,-u,_start $^ -lgcc -o $@
+# Quake 2 (quake2generic), in the same way. The rules of the game and the renderer are in the program
+Q2 := games/quake2generic
+Q2_SRC := $(patsubst $(Q2)/%.c,%,$(filter-out %/sv_null.c,$(wildcard $(patsubst %,$(Q2)/%/*.c,client qcommon server game ref_soft)))) \
+	other/q_system other/glob other/vid_menu other/vid_lib null/cd_null net/net_loopback \
+	riscvdos/port_soft_riscvdos riscvdos/snd_riscvdos riscvdos/q_hunk_riscvdos
+Q2_OBJ := $(patsubst %,build/games/quake2/%.o,$(Q2_SRC))
+Q2_CFLAGS := $(filter-out -Wall -Wextra -Werror -Os,$(PROG_CFLAGS)) -O2 -w -fsigned-char -fwrapv \
+	-fno-strict-aliasing -fno-aggressive-loop-optimizations -ffp-contract=off -Wno-incompatible-pointer-types \
+	-DRISCVDOS -Dstricmp=strcasecmp
+build/games/quake2/%.o: $(Q2)/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(Q2_CFLAGS) -c $< -o $@
+build/games/QUAKE2.EXE: $(Q2_OBJ) build/lib/libc.a
+	$(CC) $(PROG_LDFLAGS) -Wl,-z,stack-size=0x400000 -Wl,-u,_start $^ -lgcc -o $@
 # Tools for this computer that test the games without the board, see games/test/
 build/games/dosrun: games/test/dosrun.c lib/include/dos.h
 	@mkdir -p $(@D)
@@ -147,7 +161,7 @@ build/games/host: games/test/host.c $(wildcard $(DG)/*.[ch])
 		$(patsubst %,$(DG)/%.c,$(filter-out %_riscvdos,$(DOOM_SRC)) i_endoom) $< -lm -o $@
 testgames: games build/games/dosrun build/games/host	## compare Doom demos with a build for this computer
 	games/test/test.sh
-games: build/games/DOOM.EXE build/games/QUAKE.EXE	## build the games, in build/games/
+games: build/games/DOOM.EXE build/games/QUAKE.EXE build/games/QUAKE2.EXE	## build the games, in build/games/
 run: all			## load and run on the board (at the U-Boot prompt)
 	python3 -I board-tools/run.py build/kernel.img build/disk.img
 test: all			## run the tests on the board and check the disk image
@@ -177,6 +191,11 @@ GAMES ?= id1
 installquake: build/kernel.img build/games/QUAKE.EXE $(PROGRAMS)	## copy Quake to C:\QUAKE (QUAKE=directory GAMES="id1 hipnotic rogue", or none)
 	board-tools/mkquake.sh build/quake.img build/games/QUAKE.EXE "$(QUAKE)" $(GAMES)
 	python3 -I board-tools/run.py --install build/kernel.img build/quake.img
+QUAKE2 ?= $(STEAM)/Quake\ 2
+PARTS ?= pak0 more video
+installquake2: build/kernel.img build/games/QUAKE2.EXE $(PROGRAMS)	## copy Quake II to C:\QUAKE2 (QUAKE2=directory PARTS="pak0 more video", or none)
+	set -e; for p in $(PARTS); do board-tools/mkquake2.sh build/quake2.img build/games/QUAKE2.EXE $(QUAKE2) $$p; \
+		python3 -I board-tools/run.py --install build/kernel.img build/quake2.img; done
 testhost:			## test the keyboard and USB code on the build machine
 	tests/run.sh
 testsound: all			## test the HDMI sound with the capture device
@@ -194,5 +213,5 @@ clean:				## remove build/
 	rm -rf build
 help:
 	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
-.PHONY: all games testgames run test test16 test32 testnvme testvideo testvesa testsound testhost formatnvme installdos installdoom installquake clean help
--include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(QUAKE_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)
+.PHONY: all games testgames run test test16 test32 testnvme testvideo testvesa testsound testhost formatnvme installdos installdoom installquake installquake2 clean help
+-include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(QUAKE_OBJ:.o=.d) $(Q2_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)
