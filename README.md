@@ -22,7 +22,7 @@ and cannot be recompiled. (The directory name is from the first idea.)
 | Step 3b: C library and FreeCOM | ✅ | FreeCOM 0.87 is `COMMAND.COM`: batch files, pipes, history, Tab; Ctrl-C works |
 | Step 4: NVMe disk, drive C: | ✅ | 298 MB/s read, 85 MB/s write; files are still right after a reboot |
 | Step 5: screen (HDMI) | ✅ | 80x25 text with 16 colours, 320x200 with 256 colours; checked with the capture device |
-| Step 6: keyboard and mouse (USB) | ⏳ | the board finds both; **a person must still press keys and move the mouse** (see *To do by hand*) |
+| Step 6: keyboard and mouse (USB) | ⏳ | the USB keyboard works in Doom (tried by the user); mouse and the rest of *To do by hand* still open |
 | Step 7: sound (HDMI) | ✅ | 48 kHz stereo, `INT 66h`, beep; checked with the capture device |
 | Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
@@ -50,8 +50,9 @@ and cannot be recompiled. (The directory name is from the first idea.)
    - [x] USB host controller, hubs and HID boot protocol
    - [x] Keyboard: `INT 16h` and the DOS console, plus key press *and release* events for games
    - [x] Mouse: `INT 33h`
+   - [x] By hand: play Doom with the USB keyboard
    - [ ] To do by hand: type in DOS on the USB keyboard (letters, Shift, repeat, Caps Lock with its light,
-         arrow keys, Ctrl-C, Ctrl-Alt-Del), play Doom with keyboard and mouse, unplug and plug in again
+         arrow keys, Ctrl-C, Ctrl-Alt-Del), play Doom with the mouse, unplug and plug in again
 7. [x] Sound over HDMI: play PCM samples, with an interface for programs (`INT 66h`).
 8. [x] Doom and Doom II: `games/doomgeneric`, with sound effects and music (OPL emulation). The user owns
        both on Steam; under `~/.local/share/Steam/steamapps/common/` the original data files are
@@ -287,3 +288,4 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-29:** The user switched the board off and on: U-Boot found nothing to start (LibreELEC was erased,
   DOS came over the network only) and kept trying the network. `make installdos` added: DOS now starts from
   the NVMe disk by itself, 17 s after a reset. Without `dostime` from this computer the clock is not set.
+- **2026-12-29:** The user played Doom with the USB keyboard: it works.
