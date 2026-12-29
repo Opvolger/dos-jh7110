@@ -40,7 +40,8 @@ and cannot be recompiled. (The directory name is from the first idea.)
    - [x] FreeCOM (github.com/FDOS/freecom) as `COMMAND.COM`, with `INT 10h`, `INT 16h` and `INT 23h`
          in the kernel for it
 4. [x] Disk driver, so files survive a reboot: NVMe (the user allowed wiping it). `make formatnvme`
-       makes drive C:. Later, if wanted: SD card, starting DOS from the NVMe disk without a network.
+       makes drive C:. Later, if wanted: SD card.
+   - [x] DOS starts from the NVMe disk without a network or another computer: `make installdos`
 5. [x] Screen (HDMI), used through the VGA BIOS functions (`INT 10h`).
    - [x] HDMI output with a framebuffer (DC8200, HDMI controller and PHY): 640x480 at 60 Hz
    - [x] Text mode 80x25 (mode 3), and the DOS console on it next to the serial port
@@ -190,13 +191,16 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make testsound`: records the HDMI sound and checks the tones of `SNDTEST.EXE`.
 - `make testhost`: keyboard and USB code on the build machine, without the board. `make testgames`: all
   demos of Doom and Doom II there; up to 2 pictures per demo differ from a normal PC build (accepted, <1%).
+- `make installdos`: puts `BOOT.SCR`, the kernel and the RAM disk in `C:\BOOT`. `bootflow scan`, the normal
+  boot command of U-Boot, finds and runs the script; U-Boot itself is not changed. **Run it again after
+  each change of the kernel or the programs**, else a cold start gives the old version.
 - `make installdoom`: DOS copies Doom and the WAD files from a 40 MB RAM disk to `C:\DOOM` and `C:\DOOM2`.
   Start: `c:`, `cd \doom`, `doom`. Speed: `doom -timedemo demo1`.
 - **Do not make directories on C: with U-Boot's `fatmkdir`:** they get a short name with `~1`.
 - `board-tools/mkdisk.sh out.img [KB] [12|16|32]` (new): makes a disk image, used by `make test16`
   (FAT16) and `make test32` (FAT32). Run these too after a change in the file system code.
 - **Board silent, no U-Boot prompt?** If a test is stopped while the board reboots, nobody stops the
-  autoboot and U-Boot does not stop at its prompt. Use
+  autoboot and U-Boot starts DOS from the NVMe disk (if `make installdos` was used). Use
   `board-tools/power-cycle.sh && make test`: the test must start right after power-on.
   Give `make test` 100 s: sending the changed sectors back takes up to 30 s.
 - **A new program:** put `name.c` with a `main()` in `programs/`, add it to `PROGRAMS` and with
@@ -280,3 +284,6 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   `testnvme` and `testsound` pass with it. Nobody has typed on the USB keyboard yet: the user was away.
 - **2026-12-29:** Doom II runs on the board too, and Doom was started and played a few steps with keys over
   serial. `make testvideo` passes with the complete kernel.
+- **2026-12-29:** The user switched the board off and on: U-Boot found nothing to start (LibreELEC was erased,
+  DOS came over the network only) and kept trying the network. `make installdos` added: DOS now starts from
+  the NVMe disk by itself, 17 s after a reset. Without `dostime` from this computer the clock is not set.

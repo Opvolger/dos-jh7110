@@ -1,0 +1,4 @@
+# C:\BOOT\BOOT.SCR: "bootflow scan" of U-Boot finds and runs this. Made by "make installdos"
+echo Starting DOS from ${devtype} ${devnum}:${distro_bootpart}
+pci enum
+load ${devtype} ${devnum}:${distro_bootpart} 0x40200000 /BOOT/KERNEL.IMG && load ${devtype} ${devnum}:${distro_bootpart} 0x48000000 /BOOT/DISK.IMG && setenv bootargs && booti 0x40200000 0x48000000:${filesize} ${fdtcontroladdr}

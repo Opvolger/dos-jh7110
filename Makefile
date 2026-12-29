@@ -161,9 +161,18 @@ testhost:			## test the keyboard and USB code on the build machine
 	tests/run.sh
 testsound: all			## test the HDMI sound with the capture device
 	python3 -I board-tools/run.py --test-sound build/kernel.img build/disk.img
+installdos: build/kernel.img build/boot.img	## put DOS on drive C:, so that the board starts it without this computer
+	python3 -I board-tools/run.py --install $^
+build/boot.img: board-tools/mkdisk.sh board-tools/mkscript.py board-tools/boot.txt build/kernel.img build/disk.img
+	python3 -I board-tools/mkscript.py board-tools/boot.txt build/BOOT.SCR
+	board-tools/mkdisk.sh $@ 16384 16
+	mmd -i $@ ::BOOT
+	mcopy -i $@ build/BOOT.SCR ::BOOT
+	mcopy -i $@ build/kernel.img ::BOOT/KERNEL.IMG
+	mcopy -i $@ build/disk.img ::BOOT/DISK.IMG
 clean:				## remove build/
 	rm -rf build
 help:
 	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
-.PHONY: all games testgames run test test16 test32 testnvme testvideo testsound testhost formatnvme installdoom clean help
+.PHONY: all games testgames run test test16 test32 testnvme testvideo testsound testhost formatnvme installdos installdoom clean help
 -include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)
