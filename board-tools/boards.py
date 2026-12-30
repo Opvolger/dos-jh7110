@@ -8,7 +8,9 @@ BOARDS = {
                    scan='pci enum; nvme scan', drive='nvme 0:1', crc=True),
     # U-Boot of Milk-V. The RAM disk stays below the memory of the second core and of U-Boot itself
     'sg2000': dict(prompt=b'soph# ', kernel=0x80200000, disk=0x9c000000, big_disk=0x90000000,
+                   tftp=0x88000000,	# it refuses to load at the other addresses from the network, but it can copy
                    before='setenv initrd_high 0xffffffffffffffff; setenv fdt_high 0xffffffffffffffff',
+                   mac='02:00:00:20:00:02',	# else U-Boot makes up another one, and gets another address, each time
                    scan='mmc rescan', drive=None, crc=False),
     # U-Boot of SpacemiT, not tried. It loads the kernel here (its kernel_addr_r); booti moves it to 0x200000
     'k1': dict(prompt=b'=> ', kernel=0x10000000, disk=0x21000000, before='', scan='mmc list', drive=None, crc=False),

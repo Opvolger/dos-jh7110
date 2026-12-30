@@ -55,11 +55,19 @@ def wait(text, t, spam=None, quiet=False):
         d = s.read(4096); b += d; log += d
         if not quiet:
             sys.stdout.write(d.decode(errors='replace')); sys.stdout.flush()
-def to_prompt(t):
+def to_prompt(t, unknown=False):
+    """to U-Boot, after "reboot" in DOS or (unknown) from anywhere. Ctrl-C stops the automatic start, but not
+    too early: it would stop REBOOT.COM too"""
     if QEMU:
         if s and not machine.stopped(s, 15): sys.exit('*** the board did not reset')
         return
-    s.write(b'\x03\rreboot\r')	# in case DOS is running; U-Boot does not know this command
+    if unknown:
+        s.write(b'\x03\r')
+        end, b = time.time() + 1, b''
+        while time.time() < end: b += s.read(4096)
+        if re.search(rb'[A-Z]:\\[^\r\n]*>$', b): s.write(b'reboot\r')
+        unknown = not b.endswith(b'>')		# else it is U-Boot, starting, or something that does not answer
+    if not unknown: wait(b'U-Boot', t, quiet=True)
     wait(PROMPT, t, b'\x03', quiet=True)
     global rest
     time.sleep(0.3); s.reset_input_buffer(); rest = b''
@@ -73,14 +81,17 @@ network = None
 def load(img, addr):
     global network
     if network is None:
-        board = re.search(rb'bound to address ([0-9.]+)', cmd('setenv autoload no; dhcp', t=40))
-        network = bool(board)
-        if board:		# our own address, as the board sees it
+        if 'mac' in board: cmd('setenv ethaddr ' + board['mac'])
+        bound = re.search(rb'bound to address ([0-9.]+)', cmd('setenv autoload no; dhcp', t=40))
+        network = bool(bound)
+        if bound:		# our own address, as the board sees it
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
-                u.connect((board[1].decode(), 69))
+                u.connect((bound[1].decode(), 69))
                 cmd('setenv serverip ' + os.environ.get('TFTP_SERVER', u.getsockname()[0]))
         cmd('setenv tftptimeout 1000; setenv tftptimeoutcountmax 2')
-    if network and b'Bytes transferred' in cmd(f'tftpboot {addr:#x} {img}', t=120 + os.path.getsize(img) // 400000):
+    first = board.get('tftp', addr)
+    if network and b'Bytes transferred' in cmd(f'tftpboot {first:#x} {img}', t=120 + os.path.getsize(img) // 400000):
+        if first != addr: cmd(f'cp.b {first:#x} {addr:#x} {os.path.getsize(img):#x}')
         return
     network = False
     print('\n*** TFTP failed (firewall? see README), loading over serial')
@@ -134,7 +145,7 @@ def format_nvme():
     os.remove(img)
     cmd('nvme scan; nvme part; fatinfo nvme 0:1; ls nvme 0:1')
 
-to_prompt(40)
+to_prompt(40, unknown=True)
 if '--format-nvme' in args:
     if board_name != 'jh7110' or QEMU: sys.exit('This board has no NVMe disk')
     format_nvme()

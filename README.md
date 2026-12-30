@@ -410,7 +410,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [ ] VisionFive: `make test`, `testvideo`, `testsound`, `testnvme` with the split kernel
    - [x] Duo S on the board: start, SD card, USB, screen, keyboard, mouse, Doom, Quake, Quake II
    - [x] Duo S: start by itself with `boot.sd`
-   - [ ] `make BOARD=sg2000 test` on the board
+   - [x] `make BOARD=sg2000 test` and `testdisk` on the board
    - [x] Sound with a USB sound card (also in the games)
    - [x] Network: `DHCP`, `PING` and `HTGET`
    - [x] The wheel of the mouse, tried by the user
@@ -768,3 +768,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The user could not use the wheel of the mouse in Quake II; it had never been tried by hand. DOS asked the mouse for the boot protocol,
   in which many mice leave out the wheel. Now it reads the report descriptor. The user tried it on the Duo S: it works.
 - **2026-12-30:** The version with network and wheel is on the SD card of the Duo S; it starts by itself and gets the same address again.
+- **2026-12-30:** `make BOARD=sg2000 test` (48 s) and `testdisk` (80 s) pass on the Duo S, loading over the network. Two mistakes in `run.py` repaired:
+  U-Boot refuses to load to some addresses from the network, and Ctrl-C came so early that it stopped `REBOOT.COM`.
