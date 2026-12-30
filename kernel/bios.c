@@ -21,7 +21,7 @@ void screen_update(int now)
 {
 	uint64_t t = csr_read(time);
 
-	if (!now && t - last_update < 80000) {
+	if (!now && t - last_update < 20 * TIMER_MS) {
 		stale = 1;
 		return;
 	}

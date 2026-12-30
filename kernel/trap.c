@@ -3,7 +3,7 @@
 #include "riscv.h"		/* FreeDOS */
 #include "usb.h"
 
-#define TICK 219701		/* 4 MHz time base / 18.2065 Hz */
+#define TICK ((TIMER_HZ * 65536ull / TIMER_PARTS + 1193182 / 2) / 1193182)	/* 18.2065 Hz */
 
 volatile uint32_t bios_ticks, bios_days;
 static uint64_t next_tick;
@@ -17,17 +17,15 @@ void timer_init(void)
 
 /* ---- the interrupt controller ---- */
 
-#define PLIC 0x0c000000ul
-#define UART0_IRQ 32
-#define DMA_IRQ 73
-static uint64_t context;		/* S-mode of harts 1..4; hart 0 is another core */
+#define PLIC PLIC_BASE
+static uint64_t context;		/* S-mode of this hart */
 static volatile uint32_t *claim;
 
 void plic_init(uint64_t hart)
 {
-	context = 2 * hart;
+	context = PLIC_CONTEXT(hart);
 	claim = (volatile uint32_t *)(PLIC + 0x200004 + 0x1000 * context);
-	for (int i = 0; i < 5; i++)
+	for (int i = 0; i < PLIC_WORDS; i++)
 		*(volatile uint32_t *)(PLIC + 0x2000 + 0x80 * context + 4 * i) = 0;
 	*(volatile uint32_t *)(PLIC + 0x200000 + 0x1000 * context) = 0;	/* threshold */
 	csr_set(sie, SIE_SEIE);
@@ -50,12 +48,10 @@ static void device_interrupt(void)
 	unsigned irq = *claim;
 	int ok = 0;
 
-	if (irq == UART0_IRQ)
+	if (irq == UART_IRQ)
 		ok = uart_interrupt();
-	else if (irq == USB_IRQ)
-		ok = usb_interrupt();
-	else if (irq == DMA_IRQ)
-		ok = sound_interrupt();
+	else if (irq)
+		ok = board_interrupt(irq);
 	if (irq)
 		*claim = irq;
 	useless = ok ? 0 : useless + 1;
@@ -127,10 +123,17 @@ void trap(struct frame *f)
 	int from_user = !(f->sstatus & SSTATUS_SPP);
 
 	if (f->scause == (1ull << 63 | 5)) {
-		if (++bios_ticks >= TICKS_PER_DAY)
-			bios_ticks = 0, bios_days++;
+		static unsigned parts;
+
 		next_tick += TICK;
 		sbi_set_timer(next_tick);
+		if (++parts < TIMER_PARTS) {	/* more often than DOS wants, for USB */
+			usb_poll();
+			return;
+		}
+		parts = 0;
+		if (++bios_ticks >= TICKS_PER_DAY)
+			bios_ticks = 0, bios_days++;
 		screen_tick();
 		sound_tick();
 		usb_poll();
@@ -155,11 +158,11 @@ void trap(struct frame *f)
 			return;
 		}
 		if (f->a7 == 0x1a && (f->a0 >> 8 & 0xff) == 0xf0) {	/* new: microseconds since the start */
-			f->a0 = csr_read(time) / 4;
+			f->a0 = csr_read(time) / TIMER_US;
 			return;
 		}
 		if (f->a7 == 0x15 && (f->a0 >> 8 & 0xff) == 0x86) {	/* wait CX:DX microseconds */
-			uint64_t end = csr_read(time) + ((f->a2 & 0xffff) << 16 | (f->a3 & 0xffff)) * 4;
+			uint64_t end = csr_read(time) + ((f->a2 & 0xffff) << 16 | (f->a3 & 0xffff)) * TIMER_US;
 
 			csr_set(sstatus, SSTATUS_SIE);
 			while (csr_read(time) < end)

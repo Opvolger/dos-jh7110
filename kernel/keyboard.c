@@ -12,7 +12,7 @@ static int unread = -1;		/* byte from the serial port */
 /* the next byte of an escape sequence */
 static int soon(void)
 {
-	uint64_t end = csr_read(time) + 80000;	/* 20 ms */
+	uint64_t end = csr_read(time) + 20 * TIMER_MS;
 	int c;
 
 	while ((c = uart_get()) < 0 && csr_read(time) < end)
@@ -282,7 +282,7 @@ static int next_event(void)
 		held = k >> 8;
 		if (held)
 			add_event(held, 0);
-		release_at = csr_read(time) + 400000;
+		release_at = csr_read(time) + 100 * TIMER_MS;
 	}
 	return event_head != event_tail ? events[event_tail++ % 64] : 0;
 }

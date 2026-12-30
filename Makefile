@@ -1,12 +1,13 @@
 # The board: a directory in kernel/. The programs are the same for all boards
 BOARD ?= jh7110
 K := build/$(BOARD)
+include kernel/$(BOARD)/board.mk	# KERNEL_BASE; STUBS: the devices without a driver
 CROSS ?= riscv64-linux-gnu-
 CC := $(CROSS)gcc
 CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pic -fno-pie \
 	-fno-stack-protector -fno-asynchronous-unwind-tables -fno-tree-loop-distribute-patterns \
 	-march=rv64imac_zicsr_zifencei -mabi=lp64 -mcmodel=medany -mno-relax -MMD -MP
-LDFLAGS := -nostdlib -static -no-pie -Wl,-T,kernel/kernel.lds -Wl,--build-id=none \
+LDFLAGS := -nostdlib -static -no-pie -Wl,-T,kernel/kernel.lds -Wl,--defsym=KERNEL_BASE=$(KERNEL_BASE) -Wl,--build-id=none \
 	-Wl,--no-warn-rwx-segments
 
 # The FreeDOS core, built with packed structures as on x86
@@ -20,7 +21,7 @@ FD_OBJ := $(FD_SRC:%=build/freedos/%.o) \
 	$(patsubst $(FD)/kernel/riscv/%.c,build/freedos/riscv/%.o,$(wildcard $(FD)/kernel/riscv/*.c))
 
 CFLAGS += -Ikernel -Ikernel/$(BOARD) -I$(FD)/kernel/riscv
-OBJ := $(patsubst kernel/%,$(K)/%.o,$(wildcard kernel/*.c kernel/*.S kernel/$(BOARD)/*.c))
+OBJ := $(patsubst kernel/%,$(K)/%.o,$(wildcard kernel/*.c kernel/*.S kernel/$(BOARD)/*.c) $(STUBS:%=kernel/stub/%.c))
 
 # Programs: PIE without shared libraries; DOS relocates them. They may use floating point.
 PROG_CFLAGS := -std=gnu11 -Os -g -Wall -Wextra -Werror -ffreestanding -fPIE -mno-relax \
@@ -47,7 +48,7 @@ HOSTCC ?= gcc
 LIB_OBJ := $(patsubst lib/%,build/lib/%.o,$(wildcard lib/*.c lib/*.S))
 
 all: $(K)/kernel.img build/disk.img games	## build the kernel and the disk image
-$(K)/%.o: kernel/% Makefile
+$(K)/%.o: kernel/% Makefile kernel/$(BOARD)/board.mk
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 build/freedos/%.o: $(FD)/kernel/%.c Makefile

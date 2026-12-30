@@ -38,6 +38,7 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 	const uint8_t *f = fdt, *p, *end;
 	const char *strs;
 	int depth = 0;
+	uint32_t acells = 2, scells = 1;	/* the defaults of the specification */
 	enum { OTHER, MEMORY, CHOSEN } node = OTHER;
 	int ethernet = 0;
 
@@ -57,8 +58,8 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 			if (++depth == 2)
 				node = starts(name, "memory@") ? MEMORY :
 				       eq(name, "chosen") ? CHOSEN : OTHER;
-			if (depth == 3)			/* /soc/ethernet@16030000 */
-				ethernet = eq(name, "ethernet@16030000");
+			if (depth == 3)			/* in /soc */
+				ethernet = eq(name, ETHERNET_NODE);
 			p += (n + 4) & ~3ul;
 		} else if (tok == 2) {		/* end node */
 			depth--;
@@ -68,10 +69,13 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 			p += 8;
 			if (depth == 1 && eq(name, "model"))
 				bi->model = (const char *)p;
-			/* #address-cells = #size-cells = 2 on the JH7110 */
-			if (depth == 2 && node == MEMORY && eq(name, "reg") && len >= 16) {
-				bi->mem_base = be64(p);
-				bi->mem_size = be64(p + 8);
+			if (depth == 1 && eq(name, "#address-cells"))
+				acells = be32(p);
+			if (depth == 1 && eq(name, "#size-cells"))
+				scells = be32(p);
+			if (depth == 2 && node == MEMORY && eq(name, "reg") && len >= 4 * (acells + scells)) {
+				bi->mem_base = cell(p, 4 * acells);
+				bi->mem_size = cell(p + 4 * acells, 4 * scells);
 			}
 			if (depth == 2 && node == CHOSEN) {
 				if (eq(name, "bootargs"))

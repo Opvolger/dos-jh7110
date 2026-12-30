@@ -5,6 +5,7 @@
  * The registers are explained in docs/video-and-sound.md.
  */
 #include "kernel.h"
+#include "jh7110.h"
 
 #define SYSCRG	((volatile uint32_t *)0x13020000)
 #define STGCRG	((volatile uint32_t *)0x10230000)
@@ -13,7 +14,7 @@
 #define DMA	((volatile uint32_t *)0x16050000)
 #define CH	(DMA + 0x100 / 4)			/* channel 0 */
 #define I2S_FIFO 0x120b01c8u
-#define DMA_IRQ	73
+
 #define ON	(1u << 31)
 
 enum { RATE = 48000, FRAMES = 960 /* 20 ms */, BLOCKS = 16, RING = FRAMES * BLOCKS };
@@ -209,7 +210,7 @@ void sound_init(void)
 	I2S[0x0c / 4] = 1;			/* clock on */
 	hdmi_sound(25200, 480);
 	running = 1;
-	irq_enable(DMA_IRQ);
+	irq_enable(SOUND_IRQ);
 	kprintf("Sound: HDMI, 48 kHz\n");
 }
 

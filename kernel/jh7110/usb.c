@@ -13,6 +13,7 @@
  * StarFive Technology Co., Ltd.).
  */
 #include "usb.h"
+#include "jh7110.h"
 
 #ifdef USB_HOST_TEST
 uint32_t rd(uint64_t addr);
@@ -995,6 +996,7 @@ void usb_init(void)
 	}
 	if (!running)
 		return;
+	irq_enable(USB_IRQ);
 	version = rd(XHCI) >> 16;
 	kprintf("USB: xHCI %x.%02x", version >> 8, version & 0xff);
 	for (int i = 1; i <= MAX_SLOTS; i++)

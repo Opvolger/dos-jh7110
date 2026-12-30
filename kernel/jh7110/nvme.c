@@ -5,6 +5,8 @@
  */
 #include "kernel.h"
 
+const char storage_name[] = "NVMe";
+
 #define STGCRG	((volatile uint32_t *)0x10230000)	/* clocks and resets of PCIe */
 #define PCI_CFG	0x9c0100000ul				/* PCIe 1, bus 1, device 0 */
 #define PAGE	4096u
@@ -95,7 +97,7 @@ static void queue_init(struct queue *q, int id, int stride)
 }
 
 /* start the disk; returns 0 if there is one that we can use */
-int nvme_init(void)
+int storage_init(void)
 {
 	volatile uint32_t *cfg = (volatile uint32_t *)PCI_CFG;
 	uint32_t cmd[16], caplo, caphi;
@@ -175,7 +177,7 @@ int nvme_init(void)
 	return 0;
 }
 
-int nvme_rw(int write, uint64_t lba, void *buf, uint32_t count)
+int storage_rw(int write, uint64_t lba, void *buf, uint32_t count)
 {
 	uint8_t *p = buf;
 	int copy = ((uint64_t)buf & 3) != 0;	/* the disk wants an address that is a multiple of 4 */
@@ -207,7 +209,7 @@ int nvme_rw(int write, uint64_t lba, void *buf, uint32_t count)
 }
 
 /* tell the disk that the power may go off */
-void nvme_shutdown(void)
+void storage_stop(void)
 {
 	if (!regs)
 		return;

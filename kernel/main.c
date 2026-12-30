@@ -3,8 +3,6 @@
 #include "riscv.h"
 #include "usb.h"
 
-#define PSP_MEM_LIMIT 0xc0000000ul	/* U-Boot's data is above this */
-
 extern char _end[];
 
 /* value of "name=" in the boot arguments, or NULL */
@@ -38,7 +36,7 @@ void restart(void)
 {
 	if (testing)
 		ramdisk_dump_changes();
-	nvme_shutdown();
+	storage_stop();
 	usb_stop();
 	net_stop();
 	reboot();
@@ -47,11 +45,12 @@ void restart(void)
 void kmain(uint64_t hart, const void *fdt)
 {
 	struct bootinfo bi = { .model = "unknown board", .args = "" };
-	uint64_t top = PSP_MEM_LIMIT;
+	uint64_t top = MEM_LIMIT;
 	const char *p;
 	long ver, rc;
 
-	kprintf("\n\nDOS for RISC-V (JH7110), built " __DATE__ " " __TIME__ "\n");
+	board_init();
+	kprintf("\n\nDOS for RISC-V (" BOARD_NAME "), built " __DATE__ " " __TIME__ "\n");
 	if (fdt_scan(fdt, &bi))
 		kprintf("warning: no valid device tree at %lx\n", (uint64_t)fdt);
 	video_init();
@@ -74,7 +73,6 @@ void kmain(uint64_t hart, const void *fdt)
 	mouse_reset();
 	sound_init();
 	usb_init();
-	irq_enable(USB_IRQ);
 	net_init(bi.mac);
 	dos_init(_end, (void *)top, disk_init(bi.initrd, bi.initrd_end));
 

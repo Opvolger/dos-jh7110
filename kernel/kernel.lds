@@ -2,7 +2,7 @@ OUTPUT_ARCH(riscv)
 ENTRY(_start)
 SECTIONS
 {
-	. = 0x40200000;
+	. = KERNEL_BASE;	/* kernel/<board>/board.mk */
 	.text : { KEEP(*(.head)) *(.text .text.*) }
 	.rodata : ALIGN(16) { *(.rodata .rodata.* .srodata .srodata.*) }
 	.data : ALIGN(16) { *(.data .data.* .sdata .sdata.*) }

@@ -237,14 +237,20 @@ uint32_t bios_ticks(void)
 	return (r.cx & 0xffff) << 16 | (r.dx & 0xffff);
 }
 
-void delay(unsigned ms)		/* "rdtime": the 4 MHz clock of the JH7110 */
+static uint64_t microseconds(void)	/* the clock of the CPU has another speed on each board */
 {
-	uint64_t start, now;
+	struct dosregs r = { .ax = 0xf000 };
 
-	asm volatile("rdtime %0" : "=r"(start));
-	do
-		asm volatile("rdtime %0" : "=r"(now));
-	while (now - start < ms * 4000ul);
+	int_call(0x1a, &r);
+	return r.ax;
+}
+
+void delay(unsigned ms)
+{
+	uint64_t start = microseconds();
+
+	while (microseconds() - start < ms * 1000ul)
+		;
 }
 
 void sound(unsigned hz) { (void)hz; }

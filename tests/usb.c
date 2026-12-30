@@ -13,6 +13,7 @@ static uint64_t t_now;
 static char out[4096];
 #define CHECK(c) do { if (!(c)) { printf("FAILED line %d: %s (time %.3f s, csz %d, fault %d)\n%s", __LINE__, #c, t_now / 4e6, csz, fault, out); exit(1); } } while (0)
 
+void irq_enable(unsigned irq) { (void)irq; }
 int kprintf(const char *f, ...)
 {
 	va_list a; char b[512];

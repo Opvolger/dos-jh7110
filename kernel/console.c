@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-/* Serial console: DesignWare 8250, already set to 115200n8 by U-Boot */
+/* Serial console: an 8250 or one that looks like it, already set to 115200n8 by U-Boot */
 #include "kernel.h"
 
-#define UART ((volatile uint32_t *)0x10000000)
+#define UART ((volatile UART_REG *)UART_BASE)
 enum { RBR = 0, THR = 0, IER = 1, IIR = 2, LSR = 5, USR = 31 };
 
 /*
  * Received bytes go to a buffer on an interrupt, so that keys pressed while a program is
  * busy are not lost.
  */
-#define UART0_IRQ 32
 static uint8_t ring[4096];
 static unsigned head, tail;
 
@@ -32,8 +31,8 @@ void uart_put(int c)
 
 void uart_init(void)
 {
-	irq_enable(UART0_IRQ);
-	UART[IER] = 1;
+	irq_enable(UART_IRQ);
+	UART[IER] = UART_IER;
 }
 
 int uart_interrupt(void)
