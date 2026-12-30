@@ -17,7 +17,6 @@
 #define UNCACHED 0x400000000ul				/* RAM again, not through the cache */
 #define ON	(1u << 31)
 
-enum { MAX_W = 1280, MAX_H = 1024 };
 
 /* an HDMI signal: visible, front porch, sync, back porch */
 struct signal {

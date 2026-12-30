@@ -29,6 +29,34 @@ static int number(const char **p, int digits)
 	return v;
 }
 
+#ifdef REUSE_BOOT_MEMORY
+/* U-Boot keeps itself and much more above the RAM disk. It is not needed any more: move the disk up, over
+   all of that. The device tree can be there too, so first keep what we still want from it */
+static void move_ramdisk(struct bootinfo *bi)
+{
+	static char model[64], args[512];
+	static uint8_t mac[6];
+	uint64_t n = bi->initrd_end - bi->initrd, to = (MEM_LIMIT - n) & ~0xffful;
+	uint8_t *d = (uint8_t *)to, *s = (uint8_t *)bi->initrd;
+
+	for (size_t i = 0; i < sizeof(model) - 1 && bi->model[i]; i++)
+		model[i] = bi->model[i];
+	for (size_t i = 0; i < sizeof(args) - 1 && bi->args[i]; i++)
+		args[i] = bi->args[i];
+	bi->model = model, bi->args = args;
+	if (bi->mac)
+		bi->mac = memcpy(mac, bi->mac, 6);
+	if (d < s)			/* they can overlap */
+		for (uint64_t i = 0; i < n; i++)
+			d[i] = s[i];
+	else
+		while (n--)
+			d[n] = s[n];
+	bi->initrd_end = to + bi->initrd_end - bi->initrd;
+	bi->initrd = to;
+}
+#endif
+
 static int testing;		/* "dostest=1" */
 
 /* INT 19h */
@@ -53,6 +81,12 @@ void kmain(uint64_t hart, const void *fdt)
 	kprintf("\n\nDOS for RISC-V (" BOARD_NAME "), built " __DATE__ " " __TIME__ "\n");
 	if (fdt_scan(fdt, &bi))
 		kprintf("warning: no valid device tree at %lx\n", (uint64_t)fdt);
+#ifdef REUSE_BOOT_MEMORY
+	else if (bi.initrd > (uint64_t)_end && bi.initrd_end > bi.initrd) {
+		move_ramdisk(&bi);
+		fdt = NULL;
+	}
+#endif
 	video_init();
 	ver = sbi_base(0);
 	kprintf("%s, hart %lu, SBI %ld.%ld\n", bi.model, hart, ver >> 24, ver & 0xffffff);

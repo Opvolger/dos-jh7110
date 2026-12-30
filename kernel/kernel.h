@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "board.h"		/* kernel/<board>/board.h: addresses and speeds */
+#ifndef MAX_W			/* the largest picture */
+#define MAX_W 1280
+#define MAX_H 1024
+#endif
 
 /* Saved registers of a trap; layout is fixed by entry.S */
 struct frame {

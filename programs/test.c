@@ -191,7 +191,7 @@ int main(int argc, char **argv)
 	check(!(r.flags & 1), "free");
 	r = (struct regs){ .ax = 0x4800, .bx = 0xffffffff };
 	intdos(&r);
-	check(r.flags & 1 && (r.ax & 0xffff) == 8 && r.bx > 0x1000000, "largest block > 256 MB");
+	check(r.flags & 1 && (r.ax & 0xffff) == 8 && r.bx > 0x200000, "largest block > 32 MB");
 
 	/* date, time, devices */
 	r = (struct regs){ .ax = 0x2b00, .cx = 2028, .dx = 2 << 8 | 30 };

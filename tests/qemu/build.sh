@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Usage: tests/qemu/build.sh [directory]   Downloads QEMU, adds models of the Milk-V Duo S (machine "duos",
+# Usage: tests/qemu/build.sh [directory]   Downloads QEMU, adds models of the Milk-V Duo S and Duo (machines "duos" and "duo",
 # with a stricter USB controller and a DisplayLink adapter) and the Milk-V Jupiter ("jupiter", only the start),
 # and builds it: about 1 GB in build/qemu/src.
 # The patch is GPL-2.0-only or GPL-2.0-or-later, like the files of QEMU that it changes.

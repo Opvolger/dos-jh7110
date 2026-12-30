@@ -147,10 +147,10 @@ static void memory(void)
 		free(p[i]);
 	}
 	check(ok, "malloc, realloc, free");
-	p[0] = malloc(100 << 20);
+	p[0] = malloc(32 << 20);		/* the smallest board has 64 MB */
 	if (p[0])
-		p[0][(100 << 20) - 1] = 1;
-	check(p[0] != NULL, "malloc 100 MB");
+		p[0][(32 << 20) - 1] = 1;
+	check(p[0] != NULL, "malloc 32 MB");
 	free(p[0]);
 	qsort(data, 7, sizeof(int), by_value);
 	for (int i = 1; i < 7; i++)

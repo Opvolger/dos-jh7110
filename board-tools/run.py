@@ -193,7 +193,7 @@ def test_video(vesa=False):
         time.sleep(0.3 if QEMU else seconds)
         png = f'build/screen-{board_name}-{name}.png'
         if QEMU:
-            if board_name == 'sg2000': check(machine.same_picture(png), f'every pixel of {name} is sent')
+            if board_name in ('sg2000', 'cv1800b'): check(machine.same_picture(png), f'every pixel of {name} is sent')
             else: machine.screen(png)
         else:
             subprocess.run(['board-tools/screenshot.sh', png], check=True, stdout=subprocess.DEVNULL)
@@ -218,7 +218,7 @@ def test_video(vesa=False):
     if vesa:
         out = dos('vidtest v').decode('latin1')
         modes = re.findall(r'(1\w\w)h +(\d+) x +(\d+) +(\d+) bits', out)
-        check(len(modes) == 12, 'list of VESA modes')
+        check(len(modes) == board.get('modes', 12), 'list of VESA modes')
         for nr, w, h, bits in modes:
             type_line('vidtest v ' + nr)
             out = wait(b'blank: ', 20) + wait(b'us each', 5)

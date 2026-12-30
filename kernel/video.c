@@ -6,7 +6,7 @@
  */
 #include "kernel.h"
 
-enum { COLS = 80, ROWS = 25, MAX_W = 1280, MAX_H = 1024 };
+enum { COLS = 80, ROWS = 25 };
 
 /* graphics modes: the numbers of VGA and VESA; 150h and up are our own */
 struct mode { uint16_t nr, w, h, bits; };
@@ -23,6 +23,8 @@ enum { MODES = sizeof(modes) / sizeof(*modes) };
 static const struct mode *volatile mode;	/* NULL: text */
 static int by_itself;				/* the clock interrupt shows the picture: the program does not */
 static int dac8;				/* palette values have 8 bits instead of 6 */
+
+static int fits(const struct mode *m) { return m->w <= MAX_W && m->h <= MAX_H; }
 
 static uint32_t on_screen[ROWS * COLS];	/* the cells that are visible now; bit 16 = cursor */
 static uint8_t picture[MAX_W * MAX_H] __attribute__((aligned(4096)));
@@ -132,7 +134,7 @@ int video_mode(int nr, int keep)
 	int ok;
 
 	for (int i = 0; i < MODES; i++)
-		if (modes[i].nr == nr)
+		if (modes[i].nr == nr && fits(&modes[i]))
 			new = &modes[i];
 	if (!new && nr != 3)
 		return 0;
@@ -236,9 +238,12 @@ static int vbe(struct frame *f)
 		struct vbe_info i = { 0x41534556, 0x200, (uint64_t)name, 1, (uint64_t)list, MAX_W * MAX_H * 4 >> 16, 1,
 				      (uint64_t)name, (uint64_t)name, (uint64_t)name };
 
+		int n = 0;
+
 		for (int m = 1; m < MODES; m++)
-			list[m - 1] = modes[m].nr;
-		list[MODES - 1] = 0xffff;
+			if (fits(&modes[m]))
+				list[n++] = modes[m].nr;
+		list[n] = 0xffff;
 		memset(p, 0, 512);
 		memcpy(p, &i, sizeof(i));
 		return 1;
@@ -254,7 +259,7 @@ static int vbe(struct frame *f)
 				.pitch2 = m->w * m->bits / 8, .max_clock = 108000000,
 			};
 
-			if (m->nr != (count & 0x1ff))
+			if (m->nr != (count & 0x1ff) || !fits(m))
 				continue;
 			if (deep)
 				memcpy(i.colour, "\10\20\10\10\10\0\10\30", 9);

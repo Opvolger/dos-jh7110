@@ -2,7 +2,7 @@
 BOARD ?= jh7110
 export BOARD		# for board-tools/
 K := build/$(BOARD)
-include kernel/$(BOARD)/board.mk	# KERNEL_BASE; STUBS: the devices without a driver
+include kernel/$(BOARD)/board.mk	# KERNEL_BASE; STUBS: the devices without a driver; SHARED: a board with the same drivers
 CROSS ?= riscv64-linux-gnu-
 CC := $(CROSS)gcc
 CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pic -fno-pie \
@@ -22,7 +22,7 @@ FD_OBJ := $(FD_SRC:%=build/freedos/%.o) \
 	$(patsubst $(FD)/kernel/riscv/%.c,build/freedos/riscv/%.o,$(wildcard $(FD)/kernel/riscv/*.c))
 
 CFLAGS += -Ikernel -Ikernel/$(BOARD) -I$(FD)/kernel/riscv
-OBJ := $(patsubst kernel/%,$(K)/%.o,$(wildcard kernel/*.c kernel/*.S kernel/$(BOARD)/*.c) $(STUBS:%=kernel/stub/%.c))
+OBJ := $(patsubst kernel/%,$(K)/%.o,$(wildcard kernel/*.c kernel/*.S kernel/$(BOARD)/*.c $(SHARED:%=kernel/%/*.c)) $(STUBS:%=kernel/stub/%.c))
 
 # Programs: PIE without shared libraries; DOS relocates them. They may use floating point.
 PROG_CFLAGS := -std=gnu11 -Os -g -Wall -Wextra -Werror -ffreestanding -fPIE -mno-relax \
@@ -231,13 +231,14 @@ testhost:			## test the keyboard and USB code on the build machine
 testqemu:			## test the kernel in QEMU, with models of the boards (first: tests/qemu/build.sh)
 	$(MAKE) BOARD=virt
 	$(MAKE) BOARD=sg2000
+	$(MAKE) BOARD=cv1800b
 	$(MAKE) BOARD=k1
 	tests/qemu/test.sh
 testsound: all			## test the HDMI sound with the capture device
 	python3 -I board-tools/run.py --test-sound $(K)/kernel.img build/disk.img
 installdos: $(K)/kernel.img build/boot.img	## put DOS on drive C:, so that the board starts it without this computer
 	python3 -I board-tools/run.py --install $^
-sdfiles: $(K)/kernel.img build/disk.img	## BOARD=sg2000: the files to start DOS from an SD card (BOOT_SD=boot.sd of Milk-V: also by itself), see docs/milkv-duo-s.md
+sdfiles: $(K)/kernel.img build/disk.img	## BOARD=sg2000 or cv1800b: the files to start DOS from an SD card (BOOT_SD=boot.sd of Milk-V: also by itself), see docs/milkv-duo-s.md
 	mkdir -p $(K)/sdcard/DOS
 	cp $(K)/kernel.img $(K)/sdcard/DOS/KERNEL.IMG
 	cp build/disk.img $(K)/sdcard/DOS/DISK.IMG

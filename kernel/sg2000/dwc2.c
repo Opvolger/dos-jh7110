@@ -1033,6 +1033,7 @@ static int core_reset(void)
 
 static void board_on(void)
 {
+#ifdef USB_A_SWITCH
 	/* GPIOA30 connects the USB-A plug (instead of USB-C), GPIOB5 is its 5 V: usb-host.sh of Milk-V */
 	REG32(0x03001078) = 3;				/* pin AUX0 = XGPIOA_30 */
 	REG32(0x03001100) = 3;				/* pin USB_VBUS_EN = XGPIOB_5 */
@@ -1043,7 +1044,7 @@ static void board_on(void)
 	wait_ms(500);
 	REG32(0x03021000) |= 1u << 5;
 	wait_ms(500);
-
+#endif
 	REG32(0x03002004) |= 0xfu << 28;		/* clocks */
 	REG32(0x03002008) |= 1;
 	REG32(0x03003000) &= ~(1u << 11);		/* reset; 0 = in reset */

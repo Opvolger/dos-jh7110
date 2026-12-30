@@ -1,4 +1,4 @@
-"""Make the file boot.sd that U-Boot of the Milk-V Duo S starts by itself, with DOS in it instead of Linux.
+"""Make the file boot.sd that U-Boot of the Milk-V Duo S and Duo starts by itself, with DOS in it instead of Linux.
 usage: mkfit.py original-boot.sd kernel.img disk.img out
 The device tree comes from the original file. The format is FIT: a device tree with files in it."""
 import struct, sys, zlib
@@ -48,7 +48,7 @@ old, kernel, disk, out = sys.argv[1:]
 old = read(open(old, 'rb').read())
 (config, c), = old['configurations'].items()	# U-Boot asks for this name
 dtb = old['images'][c['fdt'].rstrip(b'\0').decode()]['data']
-base = struct.pack('>Q', 0x80200000)		# KERNEL_BASE in kernel/sg2000/board.mk
+base = struct.pack('>Q', 0x80200000)		# KERNEL_BASE in kernel/<board>/board.mk
 linux = {'os': text('linux')}
 fit = write({
     'timestamp': old['timestamp'], 'description': text('DOS for RISC-V'), '#address-cells': struct.pack('>I', 2),

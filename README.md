@@ -9,6 +9,7 @@ Support for more boards is being made on the branch `dos-riscv`:
 | --- | --- | --- |
 | StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | works; the split into boards has not run on it yet |
 | Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card, network at 100 Mbit/s. [Do it yourself](docs/milkv-duo-s.md) |
+| Milk-V Duo, the first one (CV1800B, 64 MB), on its IO board | `cv1800b` | the drivers of the Duo S; Doom, Quake and Quake II fit. **Only tested in QEMU**; `docs/milkv-duo.md` |
 | Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
@@ -419,6 +420,11 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Kernel with serial port, timer and RAM disk; tested on a model
    - [ ] Start it on the board
    - [ ] USB, screen, disk, in that order
+15. [ ] Milk-V Duo with 64 MB on its IO board (see `docs/milkv-duo.md`).
+   - [x] Kernel with the drivers of the Duo S, a model with 64 MB, card image
+   - [x] Doom, Quake and Quake II in 64 MB, on the model
+   - [ ] Look at the chip: CV1800B, or SG2002 (256 MB)?
+   - [ ] Start it on the board
 
 ### First evening with the boards
 
@@ -539,6 +545,7 @@ kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry, 
                   disk.c (drives), ramdisk.c
 kernel/jh7110/    VisionFive 2 Lite: board.c, hdmi.c, sound.c, usb.c, nvme.c, net.c
 kernel/sg2000/    Milk-V Duo S: board.c, dwc2.c (USB), dlink.c (DisplayLink screen), sdhci.c (SD card)
+kernel/cv1800b/   Milk-V Duo, 64 MB: only settings, the drivers are those of sg2000/
 kernel/k1/        Milk-V Jupiter: only board.c
 kernel/virt/      the "virt" machine of QEMU
 kernel/stub/      empty drivers
@@ -594,7 +601,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make testsound`: records the HDMI sound and checks the tones of `SNDTEST.EXE`.
 - `make testhost`: keyboard, mouse and USB code on the build machine, without the board. `make testgames`: all
   demos of Doom and Doom II there; up to 2 pictures per demo differ from a normal PC build (accepted, <1%).
-- `make testqemu`: the kernels for `virt`, the Duo S and the Jupiter in QEMU, about 1.5 minutes. Run `tests/qemu/build.sh` once before
+- `make testqemu`: the kernels for `virt`, the Duo S, the Duo and the Jupiter in QEMU, about 2 minutes. Run `tests/qemu/build.sh` once before
   (2 minutes, about 1 GB): it downloads QEMU 11.1.4 and adds our models. `make clean` removes it too. The model of the Duo S
   reports what the real USB controller and DisplayLink adapter would not accept.
 - `make BOARD=sg2000 ...`: `run`, `test`, `testdisk` (= `testnvme`), `sdfiles`. `board-tools/boards.py` has the prompt and the
@@ -771,3 +778,6 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** `make BOARD=sg2000 test` (48 s) and `testdisk` (80 s) pass on the Duo S, loading over the network. Two mistakes in `run.py` repaired:
   U-Boot refuses to load to some addresses from the network, and Ctrl-C came so early that it stopped `REBOOT.COM`.
 - **2026-12-30:** Quake II on the Duo S as a server: a copy on the PC joined over the network and stayed in the game for the 40 s of the test. The user joined it too.
+- **2026-12-30:** Preparation for the first Milk-V Duo (64 MB), without the board: `BOARD=cv1800b`, a model in QEMU, a card image. The kernel moves
+  the RAM disk over U-Boot, so that DOS has 52 MB. All 39 maps of Quake II load; the second map failed at first, because the game wanted 16 MB
+  in one piece. Quake takes a smaller heap by itself when there is no 64 MB.

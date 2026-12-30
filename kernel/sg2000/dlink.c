@@ -10,7 +10,7 @@
 #include "sg2000.h"
 #include "usb.h"
 
-enum { MAX_W = 1280, MAX_H = 1024, BUF = 65536, MAX_COMMAND = 640 };
+enum { BUF = 65536, MAX_COMMAND = 640 };
 
 /* visible, front porch, sync, back porch */
 struct signal { uint16_t w, hfp, hsync, hbp, h, vfp, vsync, vbp; uint32_t khz; };

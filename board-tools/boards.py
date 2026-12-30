@@ -12,6 +12,11 @@ BOARDS = {
                    before='setenv initrd_high 0xffffffffffffffff; setenv fdt_high 0xffffffffffffffff',
                    mac='02:00:00:20:00:02',	# else U-Boot makes up another one, and gets another address, each time
                    scan='mmc rescan', drive=None, crc=False),
+    # the same U-Boot, in 64 MB: it keeps 27 MB at the end free for a camera and works below that,
+    # from about 0x81b00000. So not much more than 6 MB can be loaded
+    'cv1800b': dict(prompt=b'cv180x_c906# ', kernel=0x80200000, disk=0x83000000, tftp=0x81400000,
+                    before='setenv initrd_high 0xffffffffffffffff; setenv fdt_high 0xffffffffffffffff',
+                    mac='02:00:00:18:00:02', scan='mmc rescan', drive=None, crc=False, modes=8),
     # U-Boot of SpacemiT, not tried. It loads the kernel here (its kernel_addr_r); booti moves it to 0x200000
     'k1': dict(prompt=b'=> ', kernel=0x10000000, disk=0x21000000, before='', scan='mmc list', drive=None, crc=False),
     'virt': dict(prompt=None),		# only in QEMU
