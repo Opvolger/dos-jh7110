@@ -34,6 +34,7 @@ existing x86 programs do not run.
 | Step 9: Quake | ✅ | with sound, 320x240 to 1280x1024; `-timedemo demo1`: 65 pictures/s at 640x480, 28 at 1024x768. The controls are not tried on the board yet |
 | Step 10: Quake II | ✅ | with sound and films, 320x240 to 1280x1024; `-timedemo demo1`: 48 pictures/s at 640x480, 23 at 1024x768. No music yet |
 | Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board joins a server on a PC (59 pictures/s, ping 16 ms); Quake and Quake II on the board are the server for a player on a PC. Doom: not yet |
+| Step 12: system information, like `neofetch` | ⬜ | not started; shows the RISC-V CPU and the board |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
@@ -376,6 +377,14 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [ ] `make test` with the kernel that has the network driver (it was not run again since step 10)
    - [ ] Doom over UDP, if it can be done
    - [ ] Install programs and games with `HTGET` instead of through U-Boot
+12. [ ] A system information program with a logo, like `neofetch` on Linux (asked by the user, who likes most to see the real CPU
+    of the board in it). Existing ones are x86 programs: github.com/leahneukirchen/dosfetch (public domain, Turbo Pascal
+    with assembler) and github.com/Yoghoo/DosInfo (MIT, no source seen). So write our own in C, with those as the example.
+   - [ ] Logo in colour, with the text next to it, in 80x25
+   - [ ] CPU: JH7110S, SiFive U74, RISC-V instruction set, number of cores, clock speed. Read from the hardware where that
+         is possible; find out what a program can read itself and what the kernel must pass on
+   - [ ] Board, DOS version, shell, uptime, memory (8 GB), screen mode, size and free space of C:, network address
+   - [ ] On the disk image, and a picture of it in this file
 
 ### Sources of the drivers
 
