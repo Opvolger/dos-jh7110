@@ -413,7 +413,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [ ] `make BOARD=sg2000 test` on the board
    - [x] Sound with a USB sound card (also in the games)
    - [x] Network: `DHCP`, `PING` and `HTGET`
-   - [ ] The wheel of the mouse, tried by hand
+   - [x] The wheel of the mouse, tried by the user
    - [ ] Merge into `main`; then perhaps another name for the repository
 14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
    - [x] Kernel with serial port, timer and RAM disk; tested on a model
@@ -766,4 +766,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   menu) and did not reset its sound clock; from then on every sound came 0.74 s late. Fixed in our fork, confirmed by the user.
 - **2026-12-30:** Network on the Duo S: worked at the first try on the board. 11.8 MB/s; two downloads of 20 MB are equal. `make testqemu` has a test for it.
 - **2026-12-30:** The user could not use the wheel of the mouse in Quake II; it had never been tried by hand. DOS asked the mouse for the boot protocol,
-  in which many mice leave out the wheel. Now it reads the report descriptor. Right in QEMU (`MOUSTEST`), by hand not yet.
+  in which many mice leave out the wheel. Now it reads the report descriptor. The user tried it on the Duo S: it works.
+- **2026-12-30:** The version with network and wheel is on the SD card of the Duo S; it starts by itself and gets the same address again.
