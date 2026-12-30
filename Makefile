@@ -28,7 +28,8 @@ PROG_LDFLAGS := -nostdlib -static-pie -Wl,--no-dynamic-linker,-z,norelro,--build
 	-Wl,--gc-sections,-s,-z,stack-size=0x10000,--hash-style=gnu
 PROGRAMS := build/programs/COMMAND.COM build/programs/TEST.EXE build/programs/CRASH.EXE \
 	build/programs/LIBTEST.EXE build/programs/CTRLC.EXE build/programs/REBOOT.COM build/programs/TESTPIPE.EXE \
-	build/programs/NVMETEST.EXE build/programs/VIDTEST.EXE build/programs/SNDTEST.EXE
+	build/programs/NVMETEST.EXE build/programs/VIDTEST.EXE build/programs/SNDTEST.EXE \
+	build/programs/DHCP.EXE build/programs/PING.EXE build/programs/HTGET.EXE
 
 # COMMAND.COM is FreeCOM. Its messages are a "resource" at the end of the file, made by its own
 # tools, which run on this computer. Its printf replaces that of our C library.
@@ -98,6 +99,29 @@ $(eval $(call program,TESTPIPE.EXE,testpipe))
 $(eval $(call program,NVMETEST.EXE,nvmetest))
 $(eval $(call program,VIDTEST.EXE,vidtest))
 $(eval $(call program,SNDTEST.EXE,sndtest))
+
+# Network programs: TCP/IP (lwIP) is a library in each of them, on the packet driver of the kernel
+LWIP := net/lwip/src
+NET_SRC := $(patsubst $(LWIP)/%.c,%,$(wildcard $(LWIP)/core/*.c $(LWIP)/core/ipv4/*.c)) netif/ethernet apps/http/http_client
+NET_OBJ := $(NET_SRC:%=build/net/lwip/%.o) build/net/port/dosnet.o
+NET_CFLAGS := $(PROG_CFLAGS) -Inet/port -I$(LWIP)/include
+build/net/lwip/%.o: $(LWIP)/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(filter-out -Wall -Wextra -Werror,$(NET_CFLAGS)) -O2 -c $< -o $@
+build/net/%.o: net/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(NET_CFLAGS) -c $< -o $@
+build/net/libnet.a: $(NET_OBJ)
+	@rm -f $@
+	$(CROSS)ar rcs $@ $^
+define netprogram
+build/programs/$(1): build/net/$(2).o build/net/libnet.a build/lib/libc.a
+	@mkdir -p $$(@D)
+	$$(CC) $$(PROG_LDFLAGS) -Wl,-u,_start $$^ -lgcc -o $$@
+endef
+$(eval $(call netprogram,DHCP.EXE,dhcp))
+$(eval $(call netprogram,PING.EXE,ping))
+$(eval $(call netprogram,HTGET.EXE,htget))
 .PRECIOUS: build/programs/%.o
 
 # Doom (doomgeneric). Not on the RAM disk: it goes to build/games/, next to the WAD file of the user
@@ -214,4 +238,4 @@ clean:				## remove build/
 help:
 	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
 .PHONY: all games testgames run test test16 test32 testnvme testvideo testvesa testsound testhost formatnvme installdos installdoom installquake installquake2 clean help
--include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(QUAKE_OBJ:.o=.d) $(Q2_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)
+-include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(QUAKE_OBJ:.o=.d) $(Q2_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(NET_OBJ:.o=.d) $(wildcard build/net/*.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)

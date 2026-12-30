@@ -33,6 +33,7 @@ existing x86 programs do not run.
 | Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
 | Step 9: Quake | ✅ | with sound, 320x240 to 1280x1024; `-timedemo demo1`: 65 pictures/s at 640x480, 28 at 1024x768. The controls are not tried on the board yet |
 | Step 10: Quake II | ✅ | with sound and films, 320x240 to 1280x1024; `-timedemo demo1`: 48 pictures/s at 640x480, 23 at 1024x768. No music yet |
+| Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Playing against others: not yet |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
@@ -182,6 +183,18 @@ There is no music and no network play yet, and the mission packs do not work: ea
 - **The clock is wrong:** there is no battery clock yet. Use `date` and `time`.
 - **Your own programs:** see *A new program* under *Working with the board*. Old `.EXE` files for a PC do not run.
 
+### 8. Network
+
+With a network cable, DOS gets an address from your router (DHCP) when a program needs one:
+
+```text
+dhcp                                              shows the address
+ping github.com
+htget http://192.168.1.10:8000/game.exe c:\game.exe  copies a file from a web server
+```
+
+For the last one, `python3 -m http.server` in a directory on your PC is enough. Only `http://`, not `https://`.
+
 ## How it works
 
 ### From power on to Doom
@@ -286,7 +299,9 @@ code, the BIOS below it, and 16-bit memory addresses. So those are the parts tha
    every size that the VESA functions offer.
 7. **Quake II.** `quake2generic` in the same way. The original loads its renderer and the rules of the game as
    separate libraries; here they are parts of one program.
-8. **Testing at each step.** A script loads the new version over the network, types commands on the serial
+8. **Network.** The kernel only sends and receives frames, as a "packet driver" did. TCP/IP is lwIP, an existing small
+   library that is built into each network program.
+9. **Testing at each step.** A script loads the new version over the network, types commands on the serial
    port and checks the answers. A capture device looks at the HDMI picture and listens to the sound. Doom and the USB
    driver were first tested on a PC, so both worked on the board at the first try.
 
@@ -330,13 +345,18 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
        (`Quake/Id1/PAK0.PAK`, `PAK1.PAK`; the same rule: never commit game data or pictures).
    - [ ] By hand: play it with the USB keyboard and mouse
 10. [x] Quake II: `games/quake2generic`, with sound effects and films (Steam: `Quake 2/baseq2`; the same rule).
-   - [ ] By hand: play it with the USB keyboard and mouse
+   - [x] By hand: play it with the USB keyboard and mouse
    - [ ] The mission packs, as separate programs
-11. [ ] Network (the user prefers this to music in the Quakes): driver for the Ethernet controller of the JH7110,
-       a packet driver interface, TCP/IP from an existing project; first goal: DHCP and `ping`, then the games over UDP.
+11. [ ] Network (see `docs/network.md`; the user prefers this to music in the Quakes).
+   - [x] Driver for the Ethernet controller and PHY, `INT 60h`
+   - [x] TCP/IP: lwIP in the programs; `DHCP.EXE`, `PING.EXE`, `HTGET.EXE`
+   - [ ] Quake and Quake II against other computers, over UDP
+   - [ ] Doom over UDP, if it can be done
+   - [ ] Install programs and games with `HTGET` instead of through U-Boot
 
 ### Sources of the drivers
 
+Network: registers from Linux (`dwmac4`, `motorcomm`); github.com/lwip-tcpip/lwip (BSD).
 HDMI: registers from `~/code/linux-drm-jh7110` (see `docs/video-and-sound.md`). USB: written from the
 specifications, with the order of U-Boot's `xhci.c` (GPL-2.0+). Doom: github.com/ozkl/doomgeneric (GPL-2.0).
 Quake: github.com/erysdren/quakegeneric, and the sound mixer from github.com/id-Software/Quake (both GPL-2.0-or-later).
@@ -433,9 +453,11 @@ the GPL-2.0-or-later under *Design*.
 ```text
 Makefile          make / make run / make test / make clean (make help)
 kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry, interrupts), bios.c (screen),
-                  keyboard.c, mouse.c, usb.c and hid.c, video.c and font.c (HDMI), sound.c,
+                  keyboard.c, mouse.c, usb.c and hid.c, video.c and font.c (HDMI), sound.c, net.c,
                   console.c (UART), sbi.c, fdt.c, disk.c (drives), nvme.c, ramdisk.c
 docs/             designs of the drivers
+net/              network programs; port/ connects lwIP to INT 60h
+net/lwip          submodule: github.com/lwip-tcpip/lwip, version 2.2.1, not changed
 freedos/kernel    submodule: github.com/Opvolger/freedos-kernel, branch riscv-support
 freedos/freecom   submodule: github.com/Opvolger/freecom, branch riscv-support
 games/doomgeneric submodule: github.com/Opvolger/doomgeneric, branch riscv-support
@@ -605,3 +627,8 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The user heard no sound in Quake II. The C version of id Software's mixer has `>> 11` where `>> 3` is needed,
   so sounds of 8 bits were always silent. The tests had only looked at the picture. Fixed: recordings of two effects on the
   board are equal to the originals. The volume was too loud and is now 0.4.
+- **2026-12-30:** The wheel of the mouse is passed on (`INT 33h` function 11h, as the CuteMouse driver had): next and previous
+  weapon in both Quakes. Not tried by hand yet. Asked by the user after playing Quake II with the USB keyboard and mouse.
+- **2026-12-30:** Step 11: network. DOS gets an address and pings computers on the internet; the driver worked at the first
+  try, also when DOS starts from NVMe and U-Boot did not use the network. TCP/IP was first tested on the PC with `passt`.
+  `HTGET` writes 20 MB to C: at 39 MB/s, checked with U-Boot's `crc32`; loading with U-Boot goes at 0.9 MB/s.

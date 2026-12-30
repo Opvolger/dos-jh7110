@@ -134,6 +134,7 @@ void trap(struct frame *f)
 		screen_tick();
 		sound_tick();
 		usb_poll();
+		net_tick();
 		if (from_user)
 			key_restart();
 		return;
@@ -180,6 +181,9 @@ void trap(struct frame *f)
 			return;
 		case 0x33:
 			int33(f);
+			return;
+		case 0x60:
+			int60(f);
 			return;
 		case 0x66:
 			int66(f);

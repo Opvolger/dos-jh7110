@@ -18,3 +18,6 @@
 	path = games/quake2generic
 	url = https://github.com/Opvolger/quake2generic.git
 	branch = riscv-support
+[submodule "net/lwip"]
+	path = net/lwip
+	url = https://github.com/lwip-tcpip/lwip.git

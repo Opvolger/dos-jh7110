@@ -74,6 +74,12 @@ void sound_tone(unsigned hz, unsigned ms);
 void sound_stop(void);
 void int66(struct frame *f);
 
+/* net.c */
+void net_init(const uint8_t *mac);
+void net_tick(void);
+void net_stop(void);
+void int60(struct frame *f);
+
 /* entry.S */
 __attribute__((returns_twice)) int save_point(uint64_t *buf);		/* returns 0, and 1 after jump_back */
 _Noreturn void jump_back(uint64_t *buf);
@@ -91,6 +97,7 @@ struct bootinfo {
 	const char *model, *args;
 	uint64_t mem_base, mem_size;
 	uint64_t initrd, initrd_end;	/* the RAM disk, from booti's 2nd argument */
+	const uint8_t *mac;		/* address of Ethernet controller 0, filled in by U-Boot, or NULL */
 };
 int fdt_scan(const void *fdt, struct bootinfo *bi);
 

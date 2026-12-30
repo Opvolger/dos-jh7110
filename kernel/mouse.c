@@ -6,6 +6,7 @@
 #include "kernel.h"
 
 static int present, buttons, shown = -1;
+static int wheel_steps, wheel_on;		/* down is positive; only for programs that asked for it (11h) */
 static int x, y, min_x, max_x, min_y, max_y;
 static int steps_x, steps_y;			/* since the last call of function 0Bh */
 static int rest_x, rest_y, speed_x, speed_y;	/* steps for 8 units */
@@ -20,6 +21,7 @@ void mouse_reset(void)
 	x = 320, y = 100;
 	speed_x = 8, speed_y = 16;
 	steps_x = steps_y = rest_x = rest_y = 0;
+	wheel_steps = wheel_on = 0;
 	memset(click, 0, sizeof(click));
 }
 
@@ -28,8 +30,8 @@ void mouse_connected(int yes) { present = yes; }
 /* from the USB driver, with interrupts off */
 void mouse_event(int dx, int dy, int now, int wheel)
 {
-	(void)wheel;
 	present = 1;
+	wheel_steps = limit(wheel_steps - wheel, -127, 127);
 	steps_x += dx, steps_y += dy;
 	rest_x += dx * 8, rest_y += dy * 8;
 	x = limit(x + rest_x / speed_x, min_x, max_x), rest_x %= speed_x;
@@ -68,6 +70,8 @@ void int33(struct frame *f)
 		break;
 	case 0x03:
 		f->a1 = buttons, f->a2 = x, f->a3 = y;
+		if (wheel_on)
+			f->a1 |= (wheel_steps & 0xff) << 8, wheel_steps = 0;
 		break;
 	case 0x04:
 		x = limit(lo, min_x, max_x), y = limit(hi, min_y, max_y);
@@ -100,6 +104,10 @@ void int33(struct frame *f)
 	case 0x0f:
 		if (lo > 0 && hi > 0)
 			speed_x = lo, speed_y = hi, rest_x = rest_y = 0;
+		break;
+	case 0x11:		/* the wheel, as CuteMouse does: from now on in BH of function 3 */
+		f->a0 = 0x574d, f->a2 = 1;
+		wheel_on = 1, wheel_steps = 0;
 		break;
 	case 0x24:
 		f->a1 = 0x0800, f->a2 = 4 << 8;

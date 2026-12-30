@@ -40,6 +40,7 @@ void restart(void)
 		ramdisk_dump_changes();
 	nvme_shutdown();
 	usb_stop();
+	net_stop();
 	reboot();
 }
 
@@ -74,6 +75,7 @@ void kmain(uint64_t hart, const void *fdt)
 	sound_init();
 	usb_init();
 	irq_enable(USB_IRQ);
+	net_init(bi.mac);
 	dos_init(_end, (void *)top, disk_init(bi.initrd, bi.initrd_end));
 
 	/* no RTC yet: dostime=YYYYMMDDhhmmss from the boot arguments */

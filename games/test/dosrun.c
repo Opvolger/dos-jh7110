@@ -14,6 +14,7 @@
  *     -r          real time; default is a clock that only moves with frames (1/35 s) and waiting
  *     -z          memory filled with zeros instead of garbage, to compare with host.c
  *     -v          show the DOS calls
+ *     -n socket   network (INT 60h) through "passt -f -s socket"
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -411,6 +412,51 @@ static int vesa(struct sigregs *r, int al)
 	return 0;
 }
 
+/* the network driver, kernel/net.c. passt wants the length of 4 bytes, high byte first, before each frame */
+static int net_fd = -1;
+
+static void net_open(const char *name)
+{
+	struct { uint16_t family; char path[108]; } a = { .family = 1 };
+
+	add(a.path, name);
+	net_fd = S3(198, 1, 1, 0);
+	if (S3(203, net_fd, &a, sizeof(a)) < 0) die("no connection with ", name);
+}
+
+static void int60(struct sigregs *r)
+{
+	static uint8_t config[64];
+	static ul config_size;
+	uint8_t h[4];
+	ul size = r->a2 & 0xffff;
+
+	r->a6 = 0;
+	switch (net_fd < 0 ? 0 : r->a0 >> 8 & 0xff) {
+	case 0x01: r->a0 = 0; return;
+	case 0x04:
+		h[0] = h[1] = 0, h[2] = size >> 8, h[3] = size;
+		l_write(net_fd, h, 4);
+		l_write(net_fd, (void *)r->a4, size);
+		return;
+	case 0x06: memcpy((void *)r->a5, "\x02\0\0\0\0\x05", 6); r->a2 = 6; return;
+	case 0xf0: r->a0 = 1000, r->a1 = 1; return;
+	case 0xf1:
+		r->a2 = 0;
+		if (sys(207, net_fd, (long)h, 4, 0x40, 0, 0) != 4) return;
+		if ((ul)(h[2] << 8 | h[3]) > size) die("network frame too long", "");
+		r->a2 = h[2] << 8 | h[3];
+		sys(207, net_fd, r->a5, r->a2, 0x100, 0, 0);
+		return;
+	case 0xf2: return;
+	case 0xf3:
+		if (r->a0 & 1) memcpy(config, (void *)r->a5, config_size = size);
+		else memcpy((void *)r->a5, config, r->a2 = config_size);
+		return;
+	}
+	r->a3 = 11 << 8, r->a6 = 1;
+}
+
 static void int10(struct sigregs *r)
 {
 	unsigned ah = r->a0 >> 8 & 0xff, al = r->a0 & 0xff;
@@ -517,6 +563,7 @@ static void trap(int sig, void *info, uint8_t *uc)
 		r->a0 = now();
 		return;
 	case 0x33: r->a0 = r->a1 = r->a2 = r->a3 = 0; return;	/* no mouse */
+	case 0x60: int60(r); return;
 	case 0x66: int66(r); return;
 	}
 	say_num("dosrun: INT not there: ", r->a7, 16);
@@ -618,6 +665,7 @@ __attribute__((used)) static _Noreturn void start(long *sp)
 		case 'r': real_time = 1; break;
 		case 'z': zeros = 1; break;
 		case 'v': verbose = 1; break;
+		case 'n': net_open(a), i++; break;
 		default: die("unknown option ", argv[i]);
 		}
 	}

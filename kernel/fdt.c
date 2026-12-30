@@ -39,6 +39,7 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 	const char *strs;
 	int depth = 0;
 	enum { OTHER, MEMORY, CHOSEN } node = OTHER;
+	int ethernet = 0;
 
 	if (!f || be32(f) != 0xd00dfeed)
 		return -1;
@@ -56,6 +57,8 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 			if (++depth == 2)
 				node = starts(name, "memory@") ? MEMORY :
 				       eq(name, "chosen") ? CHOSEN : OTHER;
+			if (depth == 3)			/* /soc/ethernet@16030000 */
+				ethernet = eq(name, "ethernet@16030000");
 			p += (n + 4) & ~3ul;
 		} else if (tok == 2) {		/* end node */
 			depth--;
@@ -78,6 +81,9 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 				if (eq(name, "linux,initrd-end"))
 					bi->initrd_end = cell(p, len);
 			}
+			if (depth == 3 && ethernet && len == 6 &&
+			    (eq(name, "local-mac-address") || (eq(name, "mac-address") && !bi->mac)))
+				bi->mac = p;
 			p += (len + 3) & ~3u;
 		} else if (tok == 9) {
 			break;
