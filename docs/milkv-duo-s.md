@@ -149,7 +149,7 @@ Tried: a cheap C-Media card, `8086:0808`. Its light goes on when DOS has set it 
 
 - **Use a hub with its own power supply.** With the screen, keyboard, mouse, sound card and headphones on a hub without one, the
   sound card and the keyboard stopped answering when the headphones were plugged in. Linux could not start the sound card
-  then either. With a powered hub everything worked at once.
+  then either. With a powered hub everything worked at once, and a hum in the headphones was gone.
 - The card gets a packet of 44 or 45 frames each millisecond, as the first half of a split transaction. At 44100 Hz it fits in
   one (188 bytes), at 48000 Hz it would need two. An interrupt at each microframe is on only while something plays; when
   interrupts are off for long (drawing, the SD card), the loops of those drivers call `usb_sound_poll`.

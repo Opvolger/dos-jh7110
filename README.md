@@ -756,3 +756,4 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The Duo S starts DOS by itself with `boot.sd`, 5.4 s after power on. Sound with a USB sound card: the user hears the tones
   of `SNDTEST`. It needed a hub with its own power supply; without it the card and the keyboard stopped answering, also in Linux.
   The USB driver now sets up a device again when it stops answering, and switches the 5 V off for a moment at the start.
+- **2026-12-30:** The version with sound is on the SD card of the Duo S; it starts by itself, 6.0 s after power on. Next: the user plays with sound.
