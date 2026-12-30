@@ -770,4 +770,4 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The version with network and wheel is on the SD card of the Duo S; it starts by itself and gets the same address again.
 - **2026-12-30:** `make BOARD=sg2000 test` (48 s) and `testdisk` (80 s) pass on the Duo S, loading over the network. Two mistakes in `run.py` repaired:
   U-Boot refuses to load to some addresses from the network, and Ctrl-C came so early that it stopped `REBOOT.COM`.
-- **2026-12-30:** Quake II on the Duo S as a server: a copy on the PC joined over the network and stayed in the game for the 40 s of the test.
+- **2026-12-30:** Quake II on the Duo S as a server: a copy on the PC joined over the network and stayed in the game for the 40 s of the test. The user joined it too.
