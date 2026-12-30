@@ -7,7 +7,7 @@ Support for more boards is being made on the branch `dos-riscv`:
 
 | Board | `make BOARD=` | State |
 | --- | --- | --- |
-| StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | **works**; with the split into boards `make test` and `testnvme` pass on it, picture and sound tests are still to do. [Do it yourself](docs/visionfive-2-lite.md) |
+| StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | **works**; HDMI picture and sound, NVMe disk, 1 Gbit/s network, Doom, Quake and Quake II. All automatic tests pass on the board. [Do it yourself](docs/visionfive-2-lite.md) |
 | Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card, network at 100 Mbit/s. [Do it yourself](docs/milkv-duo-s.md) |
 | Milk-V Duo, the first one (CV1800B, 64 MB), on its IO board | `cv1800b` | the drivers of the Duo S; **works**: Doom with sound, Quake, and Quake II, also on a server over the network. `make test` passes on the board; `docs/milkv-duo.md` |
 | Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
@@ -17,10 +17,10 @@ How fast are the games? Pictures per second in `-timedemo demo1`, with sound:
 
 | Game | VisionFive 2 Lite | Duo S | Duo, 64 MB |
 | --- | --- | --- | --- |
-| Doom, 320x200 | 282 | 71 | 70 |
-| Doom II, 320x200 | 250 | 69 | 66 |
-| Quake, 320x240 | 156 | 43 | 41 |
-| Quake, 640x480 | 65 | 25 | 24 |
+| Doom, 320x200 | 286 | 71 | 70 |
+| Doom II, 320x200 | 254 | 69 | 66 |
+| Quake, 320x240 | 157 | 43 | 41 |
+| Quake, 640x480 | 66 | 25 | 24 |
 | Quake II, 320x240 | 101 | 32 | 31 |
 | Quake II, 640x480 | 48 | 20 | 19 |
 
@@ -61,7 +61,7 @@ directory with its drivers.
 | Step 10: Quake II | ✅ | with sound and films, 320x240 to 1280x1024; `-timedemo demo1`: 48 pictures/s at 640x480, 23 at 1024x768. No music yet |
 | Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board joins a server on a PC (59 pictures/s, ping 16 ms); Quake and Quake II on the board are the server for a player on a PC. Doom: not yet |
 | Step 12: system information, like `neofetch` | ⬜ | not started; shows the RISC-V CPU and the board |
-| Step 13: several boards, Milk-V Duo S | 🔶 | the Duo S starts DOS from its SD card; Doom, Quake and Quake II played by the user on a DisplayLink screen (2026-12-30). SD card 17-19 MB/s read, 10 MB/s write. Next: `testvideo` and `testsound` on the VisionFive with the split kernel, then merge |
+| Step 13: several boards, Milk-V Duo S | 🔶 | the Duo S starts DOS from its SD card; Doom, Quake and Quake II played by the user on a DisplayLink screen (2026-12-30). SD card 17-19 MB/s read, 10 MB/s write. All tests pass on the VisionFive with the split kernel. Next: merge into `main` |
 | Step 14: Milk-V Jupiter | 🔶 | `make test` passes in QEMU; only serial port and RAM disk |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
@@ -273,7 +273,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] `kernel/<board>/` for each board, `make BOARD=...`
    - [x] A model of the Duo S for QEMU, `make testqemu`
    - [x] Drivers: USB host (DWC2) with hubs and hot plug, DisplayLink, SD card; tested on the model
-   - [ ] VisionFive: `make test`, `testvideo`, `testsound`, `testnvme` with the split kernel
+   - [x] VisionFive: `make test`, `testvideo`, `testvesa`, `testsound`, `testnvme` with the split kernel
    - [x] Duo S on the board: start, SD card, USB, screen, keyboard, mouse, Doom, Quake, Quake II
    - [x] Duo S: start by itself with `boot.sd`
    - [x] `make BOARD=sg2000 test` and `testdisk` on the board
@@ -648,3 +648,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The same demos on the Duo S, with the same card and programs: the Duo is only 1 to 5% slower.
 - **2026-12-30:** The instructions for the VisionFive moved from this file to `docs/visionfive-2-lite.md`; this file is now about all boards.
 - **2026-12-30:** The kernel for several boards runs on the VisionFive: `make test` and `make testnvme` pass on the board.
+- **2026-12-30:** The rest of the tests pass on the VisionFive too: `testvideo`, `testsound` and all 12 sizes of `testvesa`. The new version, with the repaired
+  sound of Quake II, is on its NVMe disk and starts by itself. The speed of the games did not change by the split into boards.
