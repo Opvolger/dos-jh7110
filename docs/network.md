@@ -23,6 +23,8 @@ answers a ping only while a network program runs.
 - No interrupts: 128 receive buffers, that programs empty with INT 60h. If they are full, frames are lost. The driver
   does not ask the other side to wait, because without a running program that would block the switch.
 
+The Milk-V Duo S has an older controller with its own driver, `kernel/sg2000/net.c`; see `docs/milkv-duo-s.md`.
+
 ## INT 60h
 
 The numbers are those of the packet driver specification where a function exists there. In that specification the driver

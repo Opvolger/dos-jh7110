@@ -144,6 +144,26 @@ void net_tick(void)
 		mac_start(mbit, full);
 }
 
+/*
+ * The board has no address of its own, and U-Boot makes up another one at each start (that it does not tell).
+ * So make one from the number of the chip in its fuses, that stays the same: 02h = not from a manufacturer.
+ */
+static int address_from_chip(void)
+{
+	uint32_t a = REG32(0x0305010c), b = REG32(0x03050110);
+	uint64_t h = 0xcbf29ce484222325;		/* FNV-1a */
+
+	if (!a && !b)
+		return -1;
+	for (int i = 0; i < 8; i++)
+		h = (h ^ ((i < 4 ? a : b) >> i % 4 * 8 & 0xff)) * 0x100000001b3;
+	h ^= h >> 40;
+	address[0] = 2;
+	for (int i = 1; i < 6; i++)
+		address[i] = h >> 8 * (i - 1);
+	return 0;
+}
+
 void net_init(const uint8_t *mac)
 {
 	int id = 0;
@@ -157,12 +177,16 @@ void net_init(const uint8_t *mac)
 		kprintf("Network: no PHY\n");
 		return;
 	}
-	if (!mac || (mac[0] & 1) || !(mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5])) {
-		kprintf("Network: U-Boot gave no address\n");
-		phy = -1;
-		return;
+	if (mac && !(mac[0] & 3) && (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5])) {
+		memcpy(address, mac, 6);		/* a real one */
+	} else if (address_from_chip()) {
+		if (!mac || (mac[0] & 1)) {
+			kprintf("Network: no address\n");
+			phy = -1;
+			return;
+		}
+		memcpy(address, mac, 6);
 	}
-	memcpy(address, mac, 6);
 	kprintf("Network: DWMAC %x, PHY %x\n", REG(MAC_VERSION) & 0xff, id);
 }
 

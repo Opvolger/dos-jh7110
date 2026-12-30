@@ -275,7 +275,7 @@ do the scan at start-up only, plus "a device went away". Plugging in comes secon
 
 ## 5. HID: keyboard and mouse
 
-Boot protocol only: no parser for report descriptors.
+Keyboards use the boot protocol. A mouse tells in its report descriptor what is in its reports (`hid_mouse_layout`); the boot protocol is only used if that fails.
 
 - Look at **all** interfaces of a device for class 3, subclass 1, protocol 1 (keyboard) or 2 (mouse), and take the interrupt-IN endpoint. This is what makes composite
   devices and wireless receivers with a USB dongle work: they show a keyboard interface and a mouse interface. U-Boot takes the first keyboard only.
@@ -307,7 +307,7 @@ is empty, so that the text does not go on after the key is released. Repeats go 
 
 **Ctrl-Alt-Del:** call `restart()`. Not from inside `usb_poll()` while a disk command runs: set a flag and test it on return to U-mode.
 
-**Mouse report** [S]: 3 bytes or more: buttons (bit 0 left, 1 right, 2 middle), X and Y as signed bytes. The wheel is not part of the boot protocol.
+**Mouse report** [S]: 3 bytes or more: buttons (bit 0 left, 1 right, 2 middle), X and Y as signed bytes. The wheel is not part of the boot protocol: many mice leave it out then, so the driver reads the report descriptor and does not switch to the boot protocol.
 
 Layout: US, as the present table `scan_code()` in `bios.c`. For US-International, dead keys can come later with the FreeDOS `KEYB` idea; games do not care.
 

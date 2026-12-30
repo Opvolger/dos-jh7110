@@ -1,8 +1,8 @@
 # Milk-V Duo S
 
 Status (2026-12-30): **works on the board.** DOS starts from the SD card, with the picture on a USB DisplayLink adapter, a USB
-keyboard and mouse, and the SD card as drive C:. Doom, Quake and Quake II were played on it. Sound comes from a USB sound card. No
-network yet.
+keyboard and mouse, and the SD card as drive C:. Doom, Quake and Quake II were played on it. Sound comes from a USB sound card.
+The network works at 100 Mbit/s.
 
 ## Do it yourself
 
@@ -103,7 +103,7 @@ Labels: **[S]** read in the sources of Milk-V, U-Boot or Linux; **[A]** assumed,
 | Screen | a DisplayLink adapter for USB 2.0. The chip has no HDMI output |
 | Drive C: | the SD card, SDHCI `0x04310000` |
 | Sound | a USB sound card, see *Sound* |
-| Network | none yet |
+| Network | in the chip: DesignWare MAC 3.7 `0x04070000` with a PHY for 100 Mbit/s, see *Network* |
 
 **Reset:** a warm reset with the registers of the RTC block (`0x050260cc`, `0x05025004`, `0x05025008`), as `reset` of
 Milk-V's U-Boot does it. If that does nothing, SBI is tried.
@@ -154,6 +154,17 @@ Tried: a cheap C-Media card, `8086:0808`. Its light goes on when DOS has set it 
   one (188 bytes), at 48000 Hz it would need two. An interrupt at each microframe is on only while something plays; when
   interrupts are off for long (drawing, the SD card), the loops of those drivers call `usb_sound_poll`.
 - `SNDTEST` plays two tones and a beep. Programs use `INT 66h`, as on the VisionFive.
+
+## Network
+
+`DHCP`, `PING` and `HTGET` work as on the VisionFive (`docs/network.md`); the driver is `kernel/sg2000/net.c`. Measured: 11.8 MB/s from a PC,
+the full speed of the cable, and 7.8 MB/s when `HTGET` writes to the SD card.
+
+- U-Boot sets up the PHY in the chip at each start, with many registers that have no public description. The driver
+  relies on that and does only the controller: old "normal" descriptors, one in each line of the cache.
+- The board has no hardware address of its own, and U-Boot makes up another one at each start. DOS makes a fixed one, `02:...`, from
+  the number at `0x0305010c` and `0x03050110` in the fuses. That it differs for each chip is assumed **[A]**.
+- A cable that is pulled out or plugged in is seen within half a second.
 
 ## The SD card as drive C:
 
@@ -234,4 +245,3 @@ For more text from the USB driver: `make -s BOARD=sg2000 K=build/dbg CC="riscv64
 ## Later
 
 - **Sound of the board itself:** the chip has an audio output on the pins; not looked at yet.
-- **Network:** the DesignWare Ethernet controller at `0x04070000` with the PHY in the chip.

@@ -8,7 +8,7 @@ Support for more boards is being made on the branch `dos-riscv`:
 | Board | `make BOARD=` | State |
 | --- | --- | --- |
 | StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | works; the split into boards has not run on it yet |
-| Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card. No network yet. [Do it yourself](docs/milkv-duo-s.md) |
+| Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card, network at 100 Mbit/s. [Do it yourself](docs/milkv-duo-s.md) |
 | Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
@@ -411,7 +411,9 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Duo S on the board: start, SD card, USB, screen, keyboard, mouse, Doom, Quake, Quake II
    - [x] Duo S: start by itself with `boot.sd`
    - [ ] `make BOARD=sg2000 test` on the board
-   - [x] Sound with a USB sound card (`SNDTEST` heard by the user; games not yet)
+   - [x] Sound with a USB sound card (also in the games)
+   - [x] Network: `DHCP`, `PING` and `HTGET`
+   - [ ] The wheel of the mouse, tried by hand
    - [ ] Merge into `main`; then perhaps another name for the repository
 14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
    - [x] Kernel with serial port, timer and RAM disk; tested on a model
@@ -554,7 +556,7 @@ tests/qemu/       models of the Duo S and the Jupiter for QEMU (a patch), and th
 disk/             files that are put on the RAM disk
 lib/              start-up code and C library for programs
 programs/         reboot.c, and test programs: test.c (DOS), libtest.c (C library), ctrlc.c, testpipe.c,
-                  crash.c, nvmetest.c, vidtest.c, sndtest.c
+                  crash.c, nvmetest.c, vidtest.c, sndtest.c, moustest.c
 board-tools/      power, serial, U-Boot and HDMI capture tools
 build/ logs/      not in git; the kernel is build/<board>/kernel.img
 ```
@@ -590,7 +592,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make testvideo`: compares the HDMI output with what it should be (capture device and python3-pillow
   needed). The pictures are in `build/screen-*.png`. `make testvesa` does it for all VESA modes.
 - `make testsound`: records the HDMI sound and checks the tones of `SNDTEST.EXE`.
-- `make testhost`: keyboard and USB code on the build machine, without the board. `make testgames`: all
+- `make testhost`: keyboard, mouse and USB code on the build machine, without the board. `make testgames`: all
   demos of Doom and Doom II there; up to 2 pictures per demo differ from a normal PC build (accepted, <1%).
 - `make testqemu`: the kernels for `virt`, the Duo S and the Jupiter in QEMU, about 1.5 minutes. Run `tests/qemu/build.sh` once before
   (2 minutes, about 1 GB): it downloads QEMU 11.1.4 and adds our models. `make clean` removes it too. The model of the Duo S
@@ -760,3 +762,8 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The user heard crackling in Doom and Quake II on the Duo S. Measured in the Doom demo: 3236 of about 24400 packets for the sound card
   were not sent in time, nearly all while the kernel converts a picture (`show_picture`), some while it reads the SD card. These loops now
   send packets too (`LONG_LOOP` in `board.h`): 40 lost, at the start and when the size of the picture changes. Doom: 70.7 pictures/s with sound.
+- **2026-12-30:** Quake II: the user heard sounds a second late, also on the VisionFive. The game restarts the sound for a film (so also before the
+  menu) and did not reset its sound clock; from then on every sound came 0.74 s late. Fixed in our fork, confirmed by the user.
+- **2026-12-30:** Network on the Duo S: worked at the first try on the board. 11.8 MB/s; two downloads of 20 MB are equal. `make testqemu` has a test for it.
+- **2026-12-30:** The user could not use the wheel of the mouse in Quake II; it had never been tried by hand. DOS asked the mouse for the boot protocol,
+  in which many mice leave out the wheel. Now it reads the report descriptor. Right in QEMU (`MOUSTEST`), by hand not yet.
