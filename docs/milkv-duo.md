@@ -1,6 +1,7 @@
 # Milk-V Duo (the first one, 64 MB) on its IO board
 
-Status (2026-12-30): **only tested in QEMU, never started on the board.** This is for the first Milk-V Duo, with the Sophgo **CV1800B**
+Status (2026-12-30): **starts on the board, and the user played Doom on it with sound.** Quake, Quake II, the network and the automatic
+tests have not been tried on the board yet; the measurements below are from QEMU. This is for the first Milk-V Duo, with the Sophgo **CV1800B**
 and 64 MB of memory, on the *Duo USB & Ethernet IO board* (4 x USB-A, network, USB-C for power). There is also a Duo 256M with the
 SG2002: look at the text on the chip. This kernel is not made for that one.
 
@@ -15,7 +16,7 @@ Labels: **[S]** read in the sources or documentation of Milk-V; **[A]** assumed,
 | Part | Duo |
 | --- | --- |
 | RAM | 64 MB at `0x80000000`. The last 768 KB are for the second core **[S]**; DOS stays below `0x83f40000` |
-| USB | always goes to the hub on the IO board, there is no pin to switch **[S: `usb-host.sh`]**. That the ports get 5 V by themselves is **[A]** |
+| USB | always goes to the hub on the IO board, there is no pin to switch **[S: `usb-host.sh`]**. A USB hub with its own 5 V supply also feeds the board through the IO board (seen by the user): pull it out too for a real cold start |
 | U-Boot | prompt `cv180x_c906# `; starts `boot.sd` from the first partition **[S]** |
 | Serial port | pin 16 = transmit, pin 17 = receive, pin 18 = ground; 115200 baud, 3.3 V **[S]**. The IO board has a serial header; which pin is what: see the print on it |
 | Largest picture | 1024 x 768 (`MAX_W`, `MAX_H` in `board.h`) |
@@ -56,6 +57,12 @@ the one of another board. Write it to a card as for the Duo S. It has a partitio
 3. The USB devices: DisplayLink adapter, keyboard, mouse, sound card. The hub is already on the IO board. If nothing is found, first look
    for the 5 V on the ports.
 4. `testdisk`, `DHCP`, then Doom, Quake and Quake II.
+
+### One card for the Duo and the Duo S
+
+Only `fip.bin` and `boot.sd` on the first partition differ. The card of the Duo S started the Duo after these two were replaced by those of
+the Duo image; the partitions and the games stayed. The old ones are on it as `fip-duos.bin` and `boot-duos.sd`, to change back. The games
+must be the newest builds, for 64 MB.
 
 ## In QEMU
 
