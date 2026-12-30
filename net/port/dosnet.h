@@ -7,9 +7,10 @@
 
 extern struct netif net_if;
 
-/* Wait for the cable and get an address: the one of an earlier program, or with DHCP (always if
- * new_address is set). Returns 0, or -1 after it told the user what is wrong. */
-int net_start(int new_address);
+/* Wait at most this time for the cable, and then for an address: the one of an earlier program, or from
+ * DHCP (always if new_address is set). Returns NULL if it worked, or the reason why not. */
+int net_driver(void);
+const char *net_start(int new_address, unsigned seconds);
 void net_poll(void);				/* handle received frames and timers; checks Ctrl-C */
 int net_lookup(const char *name, ip_addr_t *to);	/* name or number to address, 0 if found */
 const ip_addr_t *net_dns_server(void);

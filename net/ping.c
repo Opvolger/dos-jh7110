@@ -39,6 +39,7 @@ static uint8_t receive(void *arg, struct raw_pcb *pcb, struct pbuf *p, const ip_
 
 int main(int argc, char **argv)
 {
+	const char *error;
 	int count = 4, good = 0;
 	char *name = NULL;
 	struct raw_pcb *pcb;
@@ -53,8 +54,9 @@ int main(int argc, char **argv)
 	}
 	if (!name || size < 0 || size > 1472)
 		return printf("PING [-n count] [-l size (0-1472)] name\n"), 1;
-	if (net_start(0))
-		return 1;
+	error = net_start(0, 15);
+	if (error)
+		return printf("%s\n", error), 1;
 	if (net_lookup(name, &target))
 		return printf("Unknown name: %s\n", name), 1;
 	printf("Pinging %s [%s] with %d bytes:\n", name, ipaddr_ntoa(&target), size);

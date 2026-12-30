@@ -42,6 +42,16 @@ After an error the carry flag is set, and DH = 11 (no such function, or no netwo
 
 `net/port/dosnet.c` keeps the address from DHCP with function F3h, so that only the first program has to ask for one.
 
+## Games
+
+`net/port/dosudp.h` is a small UDP interface without the headers of lwIP, because their names clash with those of games.
+Nothing in it waits, except the start of the network and looking up a name.
+
+- Quake: `source/net_riscvdos.c`, with id Software's `net_dgrm.c` on top. `ban` is left out.
+- Quake II: `riscvdos/net_riscvdos.c`, in place of `net/net_loopback.c`.
+
+Both start the network only when a game with others needs it, so one player does not need a cable.
+
 ## Tests without the board
 
 `games/test/dosrun -r -n socket` connects INT 60h to [passt](https://passt.top), which gives a program a real network
@@ -50,4 +60,14 @@ without administrator rights. So everything except `kernel/net.c` can be tried o
 ```bash
 passt -f -s /tmp/net &
 qemu-riscv64-static build/games/dosrun -r -n /tmp/net build/programs/PING.EXE 192.168.1.1
+```
+
+Each running `dosrun` has its own hardware address. For games against each other, `games/test/hub.py` takes the place of
+`passt`: it connects all programs that use the same socket, gives them the addresses 10.0.0.1, 10.0.0.2 and so on, and can
+lose a part of the packets:
+
+```bash
+games/test/hub.py /tmp/hub 10 &                               # 10% is lost
+qemu-riscv64-static build/games/dosrun -r -n /tmp/hub -d /path/to/quake build/games/QUAKE.EXE -listen 4 +map dm3
+qemu-riscv64-static build/games/dosrun -r -n /tmp/hub -d /path/to/copy build/games/QUAKE.EXE +connect 10.0.0.1
 ```

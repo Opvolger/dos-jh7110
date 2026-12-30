@@ -21,7 +21,7 @@
 #define PBUF_POOL_SIZE 256
 #define MEMP_NUM_PBUF 64
 #define MEMP_NUM_TCP_SEG 256
-#define MEMP_NUM_UDP_PCB 16
+#define MEMP_NUM_UDP_PCB 24
 
 #define TCP_MSS 1460
 #define LWIP_WND_SCALE 1

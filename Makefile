@@ -103,7 +103,7 @@ $(eval $(call program,SNDTEST.EXE,sndtest))
 # Network programs: TCP/IP (lwIP) is a library in each of them, on the packet driver of the kernel
 LWIP := net/lwip/src
 NET_SRC := $(patsubst $(LWIP)/%.c,%,$(wildcard $(LWIP)/core/*.c $(LWIP)/core/ipv4/*.c)) netif/ethernet apps/http/http_client
-NET_OBJ := $(NET_SRC:%=build/net/lwip/%.o) build/net/port/dosnet.o
+NET_OBJ := $(NET_SRC:%=build/net/lwip/%.o) build/net/port/dosnet.o build/net/port/dosudp.o
 NET_CFLAGS := $(PROG_CFLAGS) -Inet/port -I$(LWIP)/include
 build/net/lwip/%.o: $(LWIP)/%.c Makefile
 	@mkdir -p $(@D)
@@ -148,31 +148,31 @@ build/games/DOOM.EXE: $(DOOM_OBJ) build/lib/libc.a
 QG := games/quakegeneric/source
 QUAKE_SRC := cd_null chase cl_demo cl_input cl_main cl_parse cl_tent cmd common console crc cvar d_edge d_fill \
 	d_init d_modech d_part d_polyse d_scan d_sky d_sprite d_surf d_vars d_zpoint draw host_cmd host in_null \
-	keys mathlib menu model net_loop net_main net_none net_vcr nonintel pr_cmds pr_edict pr_exec r_aclip \
+	keys mathlib menu model net_dgrm net_loop net_main net_vcr nonintel pr_cmds pr_edict pr_exec r_aclip \
 	r_alias r_bsp r_draw r_edge r_efrag r_light r_main r_misc r_part r_sky r_sprite r_surf r_vars sbar \
 	screen sv_main sv_move sv_phys sv_user view wad world zone quakegeneric
-QUAKE_SRC_DOS := quakegeneric_riscvdos vid_riscvdos sys_riscvdos snd_riscvdos snd_dma snd_mix snd_mem
+QUAKE_SRC_DOS := quakegeneric_riscvdos vid_riscvdos sys_riscvdos snd_riscvdos snd_dma snd_mix snd_mem net_riscvdos
 QUAKE_OBJ := $(patsubst %,build/games/quake/%.o,$(QUAKE_SRC) $(QUAKE_SRC_DOS))
 QUAKE_CFLAGS := $(filter-out -Wall -Wextra -Werror -Os,$(PROG_CFLAGS)) -O2 -w -fsigned-char -fwrapv \
-	-fno-strict-aliasing -ffp-contract=off -Dnosound=snd_nosound	# nosound() is in conio.h
+	-fno-strict-aliasing -ffp-contract=off -Dnosound=snd_nosound -DRISCVDOS -Inet/port	# nosound() is in conio.h
 build/games/quake/%.o: $(QG)/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(QUAKE_CFLAGS) -c $< -o $@
-build/games/QUAKE.EXE: $(QUAKE_OBJ) build/lib/libc.a
+build/games/QUAKE.EXE: $(QUAKE_OBJ) build/net/libnet.a build/lib/libc.a
 	$(CC) $(PROG_LDFLAGS) -Wl,-z,stack-size=0x200000 -Wl,-u,_start $^ -lgcc -o $@
 # Quake 2 (quake2generic), in the same way. The rules of the game and the renderer are in the program
 Q2 := games/quake2generic
 Q2_SRC := $(patsubst $(Q2)/%.c,%,$(filter-out %/sv_null.c,$(wildcard $(patsubst %,$(Q2)/%/*.c,client qcommon server game ref_soft)))) \
-	other/q_system other/glob other/vid_menu other/vid_lib null/cd_null net/net_loopback \
-	riscvdos/port_soft_riscvdos riscvdos/snd_riscvdos riscvdos/q_hunk_riscvdos
+	other/q_system other/glob other/vid_menu other/vid_lib null/cd_null \
+	riscvdos/port_soft_riscvdos riscvdos/snd_riscvdos riscvdos/q_hunk_riscvdos riscvdos/net_riscvdos
 Q2_OBJ := $(patsubst %,build/games/quake2/%.o,$(Q2_SRC))
 Q2_CFLAGS := $(filter-out -Wall -Wextra -Werror -Os,$(PROG_CFLAGS)) -O2 -w -fsigned-char -fwrapv \
 	-fno-strict-aliasing -fno-aggressive-loop-optimizations -ffp-contract=off -Wno-incompatible-pointer-types \
-	-DRISCVDOS -Dstricmp=strcasecmp
+	-DRISCVDOS -Dstricmp=strcasecmp -Inet/port
 build/games/quake2/%.o: $(Q2)/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(Q2_CFLAGS) -c $< -o $@
-build/games/QUAKE2.EXE: $(Q2_OBJ) build/lib/libc.a
+build/games/QUAKE2.EXE: $(Q2_OBJ) build/net/libnet.a build/lib/libc.a
 	$(CC) $(PROG_LDFLAGS) -Wl,-z,stack-size=0x400000 -Wl,-u,_start $^ -lgcc -o $@
 # Tools for this computer that test the games without the board, see games/test/
 build/games/dosrun: games/test/dosrun.c lib/include/dos.h
@@ -216,8 +216,8 @@ installquake: build/kernel.img build/games/QUAKE.EXE $(PROGRAMS)	## copy Quake t
 	board-tools/mkquake.sh build/quake.img build/games/QUAKE.EXE "$(QUAKE)" $(GAMES)
 	python3 -I board-tools/run.py --install build/kernel.img build/quake.img
 QUAKE2 ?= $(STEAM)/Quake\ 2
-PARTS ?= pak0 more video
-installquake2: build/kernel.img build/games/QUAKE2.EXE $(PROGRAMS)	## copy Quake II to C:\QUAKE2 (QUAKE2=directory PARTS="pak0 more video", or none)
+PARTS ?= pak0 more players video
+installquake2: build/kernel.img build/games/QUAKE2.EXE $(PROGRAMS)	## copy Quake II to C:\QUAKE2 (QUAKE2=directory PARTS="pak0 more players video", or none)
 	set -e; for p in $(PARTS); do board-tools/mkquake2.sh build/quake2.img build/games/QUAKE2.EXE $(QUAKE2) $$p; \
 		python3 -I board-tools/run.py --install build/kernel.img build/quake2.img; done
 testhost:			## test the keyboard and USB code on the build machine

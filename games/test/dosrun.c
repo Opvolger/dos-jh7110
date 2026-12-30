@@ -14,7 +14,7 @@
  *     -r          real time; default is a clock that only moves with frames (1/35 s) and waiting
  *     -z          memory filled with zeros instead of garbage, to compare with host.c
  *     -v          show the DOS calls
- *     -n socket   network (INT 60h) through "passt -f -s socket"
+ *     -n socket   network (INT 60h) through "passt -f -s socket" or hub.py
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -439,7 +439,10 @@ static void int60(struct sigregs *r)
 		l_write(net_fd, h, 4);
 		l_write(net_fd, (void *)r->a4, size);
 		return;
-	case 0x06: memcpy((void *)r->a5, "\x02\0\0\0\0\x05", 6); r->a2 = 6; return;
+	case 0x06: 		/* another address for every running program */
+		size = S3(172, 0, 0, 0);
+		memcpy((void *)r->a5, (uint8_t[]){ 2, 0, 0, size >> 16, size >> 8, size }, 6), r->a2 = 6;
+		return;
 	case 0xf0: r->a0 = 1000, r->a1 = 1; return;
 	case 0xf1:
 		r->a2 = 0;

@@ -116,23 +116,33 @@ static int wait(uint64_t start, unsigned seconds)
 	return net_microseconds() - start < seconds * 1000000ul;
 }
 
-int net_start(int new_address)
+int net_driver(void)
 {
-	uint64_t t;
 	int error;
-	struct dhcp *d;
 
 	int60(0x0100, 0, 0, 0, &error);
-	if (error)
-		return printf("There is no network driver.\n"), -1;
+	return !error;
+}
+
+const char *net_start(int new_address, unsigned seconds)
+{
+	static int added;
+	uint64_t t;
+	struct dhcp *d;
+
+	if (!net_driver())
+		return "There is no network driver.";
 	for (t = net_microseconds(); !net_speed();) {		/* it takes some seconds after a start */
 		kbhit();
-		if (!wait(t, 8))
-			return printf("The network cable is not connected.\n"), -1;
+		if (!wait(t, seconds))
+			return "The network cable is not connected.";
 	}
 	int60(0xf200, 0, 0, 0, 0);
-	lwip_init();
-	netif_add_noaddr(&net_if, NULL, init, ethernet_input);
+	if (!added) {				/* a second try after an error must not do this again */
+		lwip_init();
+		netif_add_noaddr(&net_if, NULL, init, ethernet_input);
+	}
+	added = 1;
 	netif_set_default(&net_if);
 	netif_set_up(&net_if);
 
@@ -143,19 +153,19 @@ int net_start(int new_address)
 
 		netif_set_addr(&net_if, &a, &m, &g);
 		dns_setserver(0, &dns);
-		return 0;
+		return NULL;
 	}
 	if (dhcp_start(&net_if) != ERR_OK)
-		return printf("DHCP does not start.\n"), -1;
+		return "DHCP does not start.";
 	for (t = net_microseconds(); !dhcp_supplied_address(&net_if); net_poll())
-		if (!wait(t, 20))
-			return printf("No answer from a DHCP server.\n"), -1;
+		if (!wait(t, seconds))
+			return "No answer from a DHCP server.";
 	d = netif_dhcp_data(&net_if);
 	saved = (struct saved){ MAGIC, netif_ip4_addr(&net_if)->addr, netif_ip4_netmask(&net_if)->addr,
 		netif_ip4_gw(&net_if)->addr, dns_getserver(0)->addr, 0,
 		net_microseconds() + (uint64_t)(d->offered_t0_lease / 2) * 1000000 };
 	int60(0xf301, sizeof(saved), 0, &saved, 0);
-	return 0;
+	return NULL;
 }
 
 const ip_addr_t *net_dns_server(void)

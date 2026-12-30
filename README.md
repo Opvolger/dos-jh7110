@@ -33,7 +33,7 @@ existing x86 programs do not run.
 | Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
 | Step 9: Quake | ✅ | with sound, 320x240 to 1280x1024; `-timedemo demo1`: 65 pictures/s at 640x480, 28 at 1024x768. The controls are not tried on the board yet |
 | Step 10: Quake II | ✅ | with sound and films, 320x240 to 1280x1024; `-timedemo demo1`: 48 pictures/s at 640x480, 23 at 1024x768. No music yet |
-| Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Playing against others: not yet |
+| Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board plays on a server on a PC (59 pictures/s, ping 16 ms). Quake: only tried on the PC. Doom: not yet |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
@@ -151,11 +151,12 @@ Quake II needs the directory `baseq2` with `PAK0.PAK`. Give the directory that h
 
 ```bash
 make installquake2 QUAKE2="/path/to/Quake 2"                 # without QUAKE2: the Steam version
-make installquake2 PARTS=pak0                                # without the films and the other PAK files
+make installquake2 PARTS="pak0 more players"                 # without the films
+make installquake2 PARTS=players                             # only what the other players look like
 make installquake2 PARTS=none                                # only a new QUAKE2.EXE
 ```
 
-It copies 360 MB in three parts, which takes about 11 minutes. On the board: `c:`, `cd \quake2`, `quake2`. F6 saves and F9
+It copies 370 MB in four parts, which takes about 11 minutes. On the board: `c:`, `cd \quake2`, `quake2`. F6 saves and F9
 loads quickly. The size of the picture is in the menu under *Video*, or use `-width 1024`. Speed of
 `quake2 -width W -height H -timedemo demo1`, with sound:
 
@@ -169,7 +170,8 @@ loads quickly. The size of the picture is in the menu under *Video*, or use `-wi
 | 1280x720 | 21 |
 | 1280x1024 | 15 |
 
-There is no music and no network play yet, and the mission packs do not work: each of them needs its own program.
+There is no music yet, and the mission packs do not work: each of them needs its own program. Playing with others: see
+*Network* below.
 
 ### If something goes wrong
 
@@ -194,6 +196,23 @@ htget http://192.168.1.10:8000/game.exe c:\game.exe  copies a file from a web se
 ```
 
 For the last one, `python3 -m http.server` in a directory on your PC is enough. Only `http://`, not `https://`.
+
+Quake and Quake II can be played with others on the same network, on another board or on a PC. `192.168.1.40` is the
+address of the computer that started the game:
+
+```text
+quake2 +set deathmatch 1 +set maxclients 4 +map q2dm1       start a game (or in the menu: Multiplayer)
+quake2 +connect 192.168.1.40                                join it
+quake -listen 4 +deathmatch 1 +map dm3
+quake +connect 192.168.1.40
+```
+
+In the menus, Quake II lists games under *Multiplayer*, *Join network server*, and Quake under *Multiplayer*, *Join a
+game*, *TCP/IP*. A PC needs a version that still speaks the original protocol: Yamagi Quake II works with ours. The
+firewall of a PC that starts a game must let in UDP port 27910 (Quake II) or 26000 (Quake).
+
+**Only play with people you trust, not on the internet.** This is network code from 1996 and 1997, and DOS has no
+protection between programs: we fixed errors that we found, but there are certainly more.
 
 ## How it works
 
@@ -350,7 +369,9 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
 11. [ ] Network (see `docs/network.md`; the user prefers this to music in the Quakes).
    - [x] Driver for the Ethernet controller and PHY, `INT 60h`
    - [x] TCP/IP: lwIP in the programs; `DHCP.EXE`, `PING.EXE`, `HTGET.EXE`
-   - [ ] Quake and Quake II against other computers, over UDP
+   - [x] Quake II against other computers, over UDP: the board joins a Yamagi Quake II server on a PC
+   - [x] Quake over UDP, tried between two and three copies on the PC
+   - [ ] On the board: Quake with others, and the board as the server
    - [ ] Doom over UDP, if it can be done
    - [ ] Install programs and games with `HTGET` instead of through U-Boot
 
@@ -632,3 +653,10 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** Step 11: network. DOS gets an address and pings computers on the internet; the driver worked at the first
   try, also when DOS starts from NVMe and U-Boot did not use the network. TCP/IP was first tested on the PC with `passt`.
   `HTGET` writes 20 MB to C: at 39 MB/s, checked with U-Boot's `crc32`; loading with U-Boot goes at 0.9 MB/s.
+- **2026-12-30:** Playing with others: UDP for Quake and Quake II. Tested on the PC with up to three copies, a change of level and
+  10% lost packets. Quake II on the board joined the server of the user (Yamagi Quake II) at once. The tests found an old
+  error of id Software: a text in quotes of 128 characters wrote one byte too far and destroyed a pointer. Fixed, with
+  other texts from the network whose length was not checked.
+- **2026-12-30:** The user could not see the other players in Quake II: Steam has them as separate files with names that are too
+  long for DOS. `make installquake2` now puts them in `PAK9.PAK`, and the menu *player setup* also looks in PAK files.
+- **2026-12-30:** After 62 s without power the board is at the DOS prompt in 16 s and has a network.

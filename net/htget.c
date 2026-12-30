@@ -60,6 +60,7 @@ static void finished(void *arg, httpc_result_t r, uint32_t got, uint32_t server,
 
 int main(int argc, char **argv)
 {
+	const char *error;
 	static httpc_connection_t settings = { .headers_done_fn = headers, .result_fn = finished };
 	char server[128], *path, *name, *colon;
 	unsigned port = 80, n;
@@ -80,8 +81,9 @@ int main(int argc, char **argv)
 	colon = strchr(server, ':');
 	if (colon)
 		*colon = 0, port = atoi(colon + 1);
-	if (net_start(0))
-		return 1;
+	error = net_start(0, 15);
+	if (error)
+		return printf("%s\n", error), 1;
 	if (net_lookup(server, &address))
 		return printf("Unknown name: %s\n", server), 1;
 	file = open(name, O_CREAT | O_TRUNC | O_WRONLY | O_BINARY, 0666);
