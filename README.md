@@ -18,13 +18,13 @@ How fast are the games? Pictures per second in `-timedemo demo1`, with sound:
 | Game | VisionFive 2 Lite | Duo S | Duo, 64 MB |
 | --- | --- | --- | --- |
 | Doom, 320x200 | 282 | 71 | 70 |
-| Doom II, 320x200 | 250 | not measured yet | 66 |
-| Quake, 320x240 | 156 | not measured yet | 41 |
-| Quake, 640x480 | 65 | not measured yet | 24 |
-| Quake II, 320x240 | 101 | not measured yet | 31 |
-| Quake II, 640x480 | 48 | not measured yet | 19 |
+| Doom II, 320x200 | 250 | 69 | 66 |
+| Quake, 320x240 | 156 | 43 | 41 |
+| Quake, 640x480 | 65 | 25 | 24 |
+| Quake II, 320x240 | 101 | 32 | 31 |
+| Quake II, 640x480 | 48 | 20 | 19 |
 
-The VisionFive has HDMI; the two Duo boards send each picture over USB 2.0. More sizes: [the Duo](docs/milkv-duo.md#speed), and for the
+The VisionFive has HDMI; the two Duo boards send each picture over USB 2.0. More sizes: [the Duo and Duo S](docs/milkv-duo.md#speed), and for the
 VisionFive under [Try it yourself](#try-it-yourself).
 
 **Want to try it? See [Try it yourself](#try-it-yourself)** (VisionFive 2 Lite) or [docs/milkv-duo-s.md](docs/milkv-duo-s.md) (Milk-V Duo S)**.** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
@@ -443,7 +443,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [ ] `make BOARD=cv1800b testdisk` on the board
    - [x] Quake and Quake II on the board, and Quake II as a client of a server
    - [x] Measure the speed of the games
-   - [ ] The same on the Duo S, with the same programs
+   - [x] The same on the Duo S, with the same programs
 16. [ ] A document of its own for the VisionFive 2 Lite, `docs/visionfive-2-lite.md`; the README is then about the whole project.
 
 ### First evening with the boards
@@ -805,4 +805,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   with sound. Nothing came from the serial port yet.
 - **2026-12-30:** Quake and Quake II work on the Duo too, and the user joined their Quake II server with it: so the network works.
 - **2026-12-30:** RX and TX were exchanged; now the Duo talks over the serial port. `make BOARD=cv1800b test` passes on the board (51 s, loading over the
-  network). DOS has 52 MB, as in the model. The speed of the games is measured; Doom is as fast as on the Duo S.
+  network). DOS has 52 MB, as in the model. The speed of the games is measured.
+- **2026-12-30:** The same demos on the Duo S, with the same card and programs: the Duo is only 1 to 5% slower.

@@ -76,6 +76,9 @@ Put the card in the PC and copy to the partition `DOS`: `\DOOM` with `DOOM.EXE` 
 `ID1\PAK0.PAK`, `PAK1.PAK`, `\QUAKE2` with `QUAKE2.EXE` and `BASEQ2\PAK0.PAK` and so on. The programs are in `build/games/` after
 `make games`; the data are yours, from the games that you own.
 
+Quake runs at 25 pictures per second at 640x480 and 43 at 320x240 (`quake -width 320 -height 240`), Quake II at 20 and 32, Doom at 71. All
+sizes: [milkv-duo.md](milkv-duo.md#speed).
+
 ### Linux again
 
 The start file of Milk-V is still on the first partition as `linux.sd`. In U-Boot:

@@ -41,18 +41,25 @@ On the board DOS has the same 52 MB.
 
 ## Speed
 
-Measured on the board, with sound and the picture on a DisplayLink adapter: pictures per second in `-timedemo demo1`, for example
+Measured on both boards, with sound and the picture on a DisplayLink adapter: pictures per second in `-timedemo demo1`, for example
 `quake -width 320 -height 240 -timedemo demo1`. One run each.
 
-| Size | Quake | Quake II |
+| Game | Duo | Duo S |
 | --- | --- | --- |
-| 320x240 | 41.3 | 30.7 |
-| 640x400 | 28.7 | |
-| 640x480 (default) | 24.3 | 19.0 |
-| 800x600 | 17.2 | 13.9 |
-| 1024x768 | 11.6 | 9.6 |
+| Doom, 320x200 | 70.3 | 70.6 |
+| Doom II, 320x200 | 65.7 | 69.1 |
+| Quake, 320x240 | 41.3 | 43.3 |
+| Quake, 640x400 | 28.7 | 29.8 |
+| Quake, 640x480 (default) | 24.3 | 25.2 |
+| Quake, 800x600 | 17.2 | 17.8 |
+| Quake, 1024x768 | 11.6 | 12.0 |
+| Quake II, 320x240 | 30.7 | 32.2 |
+| Quake II, 640x480 (default) | 19.0 | 19.8 |
+| Quake II, 800x600 | 13.9 | 14.4 |
+| Quake II, 1024x768 | 9.6 | 10.0 |
 
-Doom: 70.3, Doom II: 65.7 (normal play needs 35). Doom gave 70.7 on the Duo S. For Quake and Quake II 320x240 is the best choice.
+The same card and the same programs on both. The Duo is 1 to 5% slower: the processor is the same, the memory perhaps not **[A]**. Doom needs
+35 for normal play. For Quake and Quake II 320x240 is the best choice.
 
 ## Make the card
 
