@@ -1,5 +1,5 @@
 """Load the kernel and a disk image into RAM (TFTP, or serial YMODEM if that fails) and start it.
-usage: run.py [--test | --test-nvme | --test-video | --test-vesa | --test-sound | --install | --format-nvme] build/kernel.img build/disk.img
+usage: run.py [--test | --test-nvme | --test-video | --test-vesa | --test-sound | --install | --format-nvme] build/jh7110/kernel.img build/disk.img
 Only --format-nvme writes to the NVMe disk from here: it ERASES the disk and makes one FAT32
 partition "DOS" of 8 GB, drive C:. TFTP serves the project root (TFTP_SERVER overrides
 the address). The board must be in DOS, at the U-Boot prompt, or booting (autoboot is interrupted).

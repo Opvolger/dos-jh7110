@@ -1,3 +1,6 @@
+# The board: a directory in kernel/. The programs are the same for all boards
+BOARD ?= jh7110
+K := build/$(BOARD)
 CROSS ?= riscv64-linux-gnu-
 CC := $(CROSS)gcc
 CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -Werror -ffreestanding -fno-pic -fno-pie \
@@ -16,8 +19,8 @@ FD_CFLAGS := $(filter-out -Wall -Wextra -Werror,$(CFLAGS)) -Os -fsigned-char -fp
 FD_OBJ := $(FD_SRC:%=build/freedos/%.o) \
 	$(patsubst $(FD)/kernel/riscv/%.c,build/freedos/riscv/%.o,$(wildcard $(FD)/kernel/riscv/*.c))
 
-CFLAGS += -I$(FD)/kernel/riscv
-OBJ := $(patsubst kernel/%,build/%.o,$(wildcard kernel/*.c kernel/*.S))
+CFLAGS += -Ikernel -Ikernel/$(BOARD) -I$(FD)/kernel/riscv
+OBJ := $(patsubst kernel/%,$(K)/%.o,$(wildcard kernel/*.c kernel/*.S kernel/$(BOARD)/*.c))
 
 # Programs: PIE without shared libraries; DOS relocates them. They may use floating point.
 PROG_CFLAGS := -std=gnu11 -Os -g -Wall -Wextra -Werror -ffreestanding -fPIE -mno-relax \
@@ -43,16 +46,16 @@ FC_CFLAGS := $(filter-out -Wall -Wextra -Werror,$(PROG_CFLAGS)) -w -fsigned-char
 HOSTCC ?= gcc
 LIB_OBJ := $(patsubst lib/%,build/lib/%.o,$(wildcard lib/*.c lib/*.S))
 
-all: build/kernel.img build/disk.img games	## build the kernel and the disk image
-build/%.o: kernel/% Makefile
-	@mkdir -p build
+all: $(K)/kernel.img build/disk.img games	## build the kernel and the disk image
+$(K)/%.o: kernel/% Makefile
+	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 build/freedos/%.o: $(FD)/kernel/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(FD_CFLAGS) -c $< -o $@
-build/kernel.elf: $(OBJ) $(FD_OBJ) kernel/kernel.lds
+$(K)/kernel.elf: $(OBJ) $(FD_OBJ) kernel/kernel.lds
 	$(CC) $(CFLAGS) $(LDFLAGS) -Wl,--gc-sections $(OBJ) $(FD_OBJ) -o $@
-build/kernel.img: build/kernel.elf
+$(K)/kernel.img: $(K)/kernel.elf
 	$(CROSS)objcopy -O binary $< $@
 build/disk.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS)
 	board-tools/mkdisk.sh $@
@@ -187,51 +190,51 @@ testgames: games build/games/dosrun build/games/host	## compare Doom demos with 
 	games/test/test.sh
 games: build/games/DOOM.EXE build/games/QUAKE.EXE build/games/QUAKE2.EXE	## build the games, in build/games/
 run: all			## load and run on the board (at the U-Boot prompt)
-	python3 -I board-tools/run.py build/kernel.img build/disk.img
+	python3 -I board-tools/run.py $(K)/kernel.img build/disk.img
 test: all			## run the tests on the board and check the disk image
-	python3 -I board-tools/run.py --test build/kernel.img build/disk.img
-test16 test32: test%: build/kernel.img build/disk%.img	## the same tests with a FAT16 or FAT32 image
+	python3 -I board-tools/run.py --test $(K)/kernel.img build/disk.img
+test16 test32: test%: $(K)/kernel.img build/disk%.img	## the same tests with a FAT16 or FAT32 image
 	python3 -I board-tools/run.py --test $^
 build/disk16.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS)
 	board-tools/mkdisk.sh $@ 16384 16
 build/disk32.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS)
 	board-tools/mkdisk.sh $@ 40960 32
 testnvme: all			## test drive C: on the NVMe disk, with a reboot
-	python3 -I board-tools/run.py --test-nvme build/kernel.img build/disk.img
+	python3 -I board-tools/run.py --test-nvme $(K)/kernel.img build/disk.img
 testvideo: all			## check the HDMI picture with the capture device
-	python3 board-tools/run.py --test-video build/kernel.img build/disk.img
+	python3 board-tools/run.py --test-video $(K)/kernel.img build/disk.img
 testvesa: all			## the same for all VESA modes
-	python3 board-tools/run.py --test-vesa build/kernel.img build/disk.img
+	python3 board-tools/run.py --test-vesa $(K)/kernel.img build/disk.img
 formatnvme: all			## ERASE the NVMe disk and make drive C: on it
-	python3 -I board-tools/run.py --format-nvme build/kernel.img build/disk.img
+	python3 -I board-tools/run.py --format-nvme $(K)/kernel.img build/disk.img
 # The WAD files are not free: they only go to build/, which is not in git. Files that do not exist are skipped
 STEAM ?= $(HOME)/.local/share/Steam/steamapps/common
 WADS ?= $(STEAM)/Ultimate\ Doom/base/DOOM.WAD $(STEAM)/Doom\ 2/base/DOOM2.WAD
-installdoom: build/kernel.img build/games/DOOM.EXE $(PROGRAMS)	## copy Doom and WAD files to C: (WADS="file.wad ...")
+installdoom: $(K)/kernel.img build/games/DOOM.EXE $(PROGRAMS)	## copy Doom and WAD files to C: (WADS="file.wad ...")
 	board-tools/mkdoom.sh build/doom.img build/games/DOOM.EXE $(WADS)
-	python3 -I board-tools/run.py --install build/kernel.img build/doom.img
+	python3 -I board-tools/run.py --install $(K)/kernel.img build/doom.img
 QUAKE ?= $(STEAM)/Quake
 GAMES ?= id1
-installquake: build/kernel.img build/games/QUAKE.EXE $(PROGRAMS)	## copy Quake to C:\QUAKE (QUAKE=directory GAMES="id1 hipnotic rogue", or none)
+installquake: $(K)/kernel.img build/games/QUAKE.EXE $(PROGRAMS)	## copy Quake to C:\QUAKE (QUAKE=directory GAMES="id1 hipnotic rogue", or none)
 	board-tools/mkquake.sh build/quake.img build/games/QUAKE.EXE "$(QUAKE)" $(GAMES)
-	python3 -I board-tools/run.py --install build/kernel.img build/quake.img
+	python3 -I board-tools/run.py --install $(K)/kernel.img build/quake.img
 QUAKE2 ?= $(STEAM)/Quake\ 2
 PARTS ?= pak0 more players video
-installquake2: build/kernel.img build/games/QUAKE2.EXE $(PROGRAMS)	## copy Quake II to C:\QUAKE2 (QUAKE2=directory PARTS="pak0 more players video", or none)
+installquake2: $(K)/kernel.img build/games/QUAKE2.EXE $(PROGRAMS)	## copy Quake II to C:\QUAKE2 (QUAKE2=directory PARTS="pak0 more players video", or none)
 	set -e; for p in $(PARTS); do board-tools/mkquake2.sh build/quake2.img build/games/QUAKE2.EXE $(QUAKE2) $$p; \
-		python3 -I board-tools/run.py --install build/kernel.img build/quake2.img; done
+		python3 -I board-tools/run.py --install $(K)/kernel.img build/quake2.img; done
 testhost:			## test the keyboard and USB code on the build machine
 	tests/run.sh
 testsound: all			## test the HDMI sound with the capture device
-	python3 -I board-tools/run.py --test-sound build/kernel.img build/disk.img
-installdos: build/kernel.img build/boot.img	## put DOS on drive C:, so that the board starts it without this computer
+	python3 -I board-tools/run.py --test-sound $(K)/kernel.img build/disk.img
+installdos: $(K)/kernel.img build/boot.img	## put DOS on drive C:, so that the board starts it without this computer
 	python3 -I board-tools/run.py --install $^
-build/boot.img: board-tools/mkdisk.sh board-tools/mkscript.py board-tools/boot.txt build/kernel.img build/disk.img
+build/boot.img: board-tools/mkdisk.sh board-tools/mkscript.py board-tools/boot.txt $(K)/kernel.img build/disk.img
 	python3 -I board-tools/mkscript.py board-tools/boot.txt build/BOOT.SCR
 	board-tools/mkdisk.sh $@ 16384 16
 	mmd -i $@ ::BOOT
 	mcopy -i $@ build/BOOT.SCR ::BOOT
-	mcopy -i $@ build/kernel.img ::BOOT/KERNEL.IMG
+	mcopy -i $@ $(K)/kernel.img ::BOOT/KERNEL.IMG
 	mcopy -i $@ build/disk.img ::BOOT/DISK.IMG
 clean:				## remove build/
 	rm -rf build
