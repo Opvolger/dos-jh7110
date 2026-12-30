@@ -31,7 +31,10 @@ def start(qemu, board, kernel, disk, args):
     if board == 'virt':
         cmd += ['-M', 'virt', '-m', '1024']
     elif board == 'k1':
-        cmd += ['-M', 'jupiter']
+        if first: make_card()
+        cmd += ['-nic', 'user,id=net0', '-M', 'jupiter', '-drive', f'if=sd,format=raw,file={D}card.img']
+        for u in USB:
+            if 'display' not in u: cmd += ['-device', u]
     elif board in ('sg2000', 'cv1800b'):
         if first: make_card()
         cmd += ['-M', 'duos' if board == 'sg2000' else 'duo', '-drive', f'if=sd,format=raw,file={D}card.img']

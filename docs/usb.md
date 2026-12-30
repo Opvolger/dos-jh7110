@@ -1,6 +1,6 @@
 # USB keyboard and mouse on the VisionFive 2 Lite: design
 
-Status: design from before the driver was written. The driver (`kernel/jh7110/usb.c`, `kernel/hid.c`) works on the
+Status: design from before the driver was written. The driver (`kernel/xhci/usb.c`, `kernel/hid.c`) works on the
 board (2026-12-29): it finds the keyboard and the mouse behind both hubs, at the first try.
 
 Labels used below:
@@ -29,7 +29,7 @@ Kernel files are named by function, not by line, because they are still changing
   a standard xHCI 1.0 register block at `0x10110000`. PCIe 0 is not used at all, so `pci enum` does nothing for USB.
 - **U-Boot switches it off at `booti`.** The kernel must start it itself: about 15 register writes (section 3). That is good news in one way: we do
   not depend on `usb start`.
-- **Driver:** a new `kernel/jh7110/usb.c` (controller, xHCI, hubs) and `kernel/hid.c` (keyboard, mouse). Own code, small, one controller, USB 2.0 only,
+- **Driver:** a new `kernel/xhci/usb.c` (controller, xHCI, hubs) and `kernel/hid.c` (keyboard, mouse). Own code, small, one controller, USB 2.0 only,
   only control and interrupt-IN transfers. Polled first, interrupt 100 second.
 - **Hubs are not optional:** one is soldered on the board, and the test setup has a second one behind it. Both test devices are low speed, so
   the transaction translator fields must be right from the first day.

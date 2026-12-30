@@ -1,2 +1,3 @@
 KERNEL_BASE := 0x40200000
 STUBS :=
+SHARED := xhci

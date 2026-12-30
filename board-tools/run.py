@@ -56,8 +56,8 @@ def wait(text, t, spam=None, quiet=False):
         if not quiet:
             sys.stdout.write(d.decode(errors='replace')); sys.stdout.flush()
 def to_prompt(t, unknown=False):
-    """to U-Boot, after "reboot" in DOS or (unknown) from anywhere. Ctrl-C stops the automatic start, but not
-    too early: it would stop REBOOT.COM too"""
+    """to U-Boot, after "reboot" in DOS or (unknown) from anywhere. Ctrl-C (or board['stop']) stops the automatic
+    start, but not too early: it would stop REBOOT.COM too"""
     if QEMU:
         if s and not machine.stopped(s, 15): sys.exit('*** the board did not reset')
         return
@@ -65,11 +65,13 @@ def to_prompt(t, unknown=False):
         s.write(b'\x03\r')
         end, b = time.time() + 1, b''
         while time.time() < end: b += s.read(4096)
+        if b.endswith(PROMPT): return
         if re.search(rb'[A-Z]:\\[^\r\n]*>$', b): s.write(b'reboot\r')
         unknown = not b.endswith(b'>')		# else it is U-Boot, starting, or something that does not answer
     if not unknown: wait(b'U-Boot', t, quiet=True)
-    wait(PROMPT, t, b'\x03', quiet=True)
+    wait(PROMPT, t, board.get('stop', b'\x03'), quiet=True)
     global rest
+    s.write(b'\x03')		# an empty line again
     time.sleep(0.3); s.reset_input_buffer(); rest = b''
 def cmd(c, until=PROMPT, t=10):
     s.write(c.encode() + b'\r'); return wait(until, t)
@@ -288,6 +290,8 @@ def test_usb():
     """only with the model: keys and the mouse, and pulling out and plugging in while DOS runs"""
     from PIL import Image
     if not QEMU: sys.exit('--test-usb needs QEMU')
+    screen = board_name in ('sg2000', 'cv1800b')
+    devices = [u for u in machine.USB if screen or 'display' not in u]
     def keys(*names):		# QEMU keeps 16 key events and loses the rest, also when a key goes up
         for n in names:
             machine.monitor('sendkey ' + n)
@@ -314,20 +318,21 @@ def test_usb():
     out = prompt(5)
     check(re.search(rb'x 30 y -20 ', out) and b'left' in out, 'USB mouse')
     check(re.search(rb'wheel -?1 ', out), 'the wheel of the mouse')
-    machine.monitor('device_del screen')
-    dos('dir /b *.txt', 'README.TXT')			# DOS goes on without a screen
-    machine.monitor(f'device_add {machine.USB[1]}')
-    time.sleep(2)
+    if screen:
+        machine.monitor('device_del screen')
+        dos('dir /b *.txt', 'README.TXT')		# DOS goes on without a screen
+        machine.monitor(f'device_add {machine.USB[1]}')
+        time.sleep(2)
     keys(*'echo', 'spc', *'new', 'ret')
     prompt(5)
-    old = picture('usb1')
+    if screen: old = picture('usb1')
     machine.monitor('device_del hub')			# everything at once
     time.sleep(0.5)
-    machine.monitor(*('device_add ' + u for u in machine.USB))
+    machine.monitor(*('device_add ' + u for u in devices))
     time.sleep(4)
-    # the cursor blinks
-    check(any(picture('usb2') == old or time.sleep(0.07) for _ in range(20)), 'the same picture after pulling out the hub')
-    check(len(set(old)) > 1, 'the picture is not empty')
+    if screen:			# the cursor blinks
+        check(any(picture('usb2') == old or time.sleep(0.07) for _ in range(20)), 'the same picture after pulling out the hub')
+        check(len(set(old)) > 1, 'the picture is not empty')
     keys(*'echo', 'spc', *'hub', 'ret')
     check(b'\r\nhub\r\n' in prompt(5), 'USB keyboard after pulling out the hub')
     type_line('reboot')
@@ -345,7 +350,7 @@ def test_net():
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=d))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         prompt(30)
-        dos('dhcp', '100 Mbit/s', '10.0.2.15', t=30)
+        dos('dhcp', '1000 Mbit/s' if board_name == 'k1' else '100 Mbit/s', '10.0.2.15', t=30)
         dos('ping 10.0.2.2', '4 sent, 4 received', t=30)
         dos('ping -l 1472 -n 2 10.0.2.2', '2 sent, 2 received', t=30)
         dos(f'htget http://10.0.2.2:{server.server_port}/net.bin c:\\net.bin', '3000001 bytes', t=60)

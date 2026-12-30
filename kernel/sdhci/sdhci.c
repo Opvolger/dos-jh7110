@@ -1,15 +1,29 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * The SD card of the Milk-V Duo S: SDHCI, from the specifications of the SD Association. The CPU copies the
- * data itself: no DMA, so nothing to do for the cache. The board started from this card, so U-Boot has set
- * up the pins and the timing; the card is started again here, because U-Boot does not tell how it left it.
+ * An SD card, or an eMMC chip (SD_EMMC in board.h): SDHCI, from the specifications of the SD Association and JEDEC.
+ * The CPU copies the data itself: no DMA, so nothing to do for the cache. U-Boot has set up the pins; the card
+ * is started again here, because U-Boot does not tell how it left it.
+ * From board.h: SD_BASE, the registers; SD_KHZ, the clock of the controller; SD_POLL, called while we wait.
  */
-#include "sg2000.h"
+#include "kernel.h"
 
-#define SD 0x04310000
-#define SOURCE_KHZ 375000		/* clock of the controller, set by the first stage */
+#define SD SD_BASE
+#define SOURCE_KHZ SD_KHZ
+#define REG32(a) (*(volatile uint32_t *)(uint64_t)(a))
+#define REG16(a) (*(volatile uint16_t *)(uint64_t)(a))
+#define REG8(a) (*(volatile uint8_t *)(uint64_t)(a))
+#define mb() asm volatile("fence iorw, iorw" ::: "memory")
+#ifndef SD_POLL
+#define SD_POLL() ((void)0)
+#endif
+#ifdef SD_EMMC
+#define NAME "eMMC"
+int sd_power_on(void);			/* of the board: clocks and the controller; returns 0 if ok */
+#else
+#define NAME "SD card"
+#endif
 
-const char storage_name[] = "SD card";
+const char storage_name[] = NAME;
 static int ready, by_block;		/* large cards (SDHC) count in blocks, small ones in bytes */
 static uint32_t rca;
 
@@ -30,7 +44,7 @@ static int wait_int(uint32_t bits, unsigned ms)
 		}
 		if (csr_read(time) - t > ms * TIMER_MS)
 			return -1;
-		usb_sound_poll();
+		SD_POLL();
 	}
 }
 
@@ -48,7 +62,7 @@ static int command(int nr, uint32_t arg, int flags, uint32_t mode)
 {
 	uint32_t busy = flags & DATA || (flags & 3) == 3 ? 3 : 1;
 
-	for (uint64_t t = csr_read(time); REG32(SD + 0x24) & busy; usb_sound_poll())
+	for (uint64_t t = csr_read(time); REG32(SD + 0x24) & busy; SD_POLL())
 		if (csr_read(time) - t > 1000 * TIMER_MS) {
 			recover();
 			return -1;
@@ -64,10 +78,12 @@ static int command(int nr, uint32_t arg, int flags, uint32_t mode)
 	return 0;
 }
 
+#ifndef SD_EMMC
 static int app_command(int nr, uint32_t arg, int flags)
 {
 	return command(55, rca, R1, 0) || command(nr, arg, flags, 0) ? -1 : 0;
 }
+#endif
 
 /* sectors in or out, 512 bytes each unless it is a small one */
 static int data(int nr, uint32_t arg, int write, uint8_t *p, unsigned size, unsigned count)
@@ -79,7 +95,7 @@ static int data(int nr, uint32_t arg, int write, uint8_t *p, unsigned size, unsi
 	if (command(nr, arg, R1 | DATA, (write ? 0 : 1 << 4) | (count > 1 ? 1 << 5 | 1 << 2 | 1 << 1 : 0)))
 		return -1;
 	for (; count--; p += size) {
-		usb_sound_poll();
+		SD_POLL();
 		if (wait_int(write ? 1 << 4 : 1 << 5, 1000))
 			goto bad;
 		if (write)
@@ -117,6 +133,60 @@ static int set_clock(uint32_t khz)
 	return SOURCE_KHZ / (2 * div);
 }
 
+#ifdef SD_EMMC
+/* write a byte of the configuration of the chip; it is busy after that */
+static int emmc_switch(int nr, int value)
+{
+	if (command(6, 3 << 24 | nr << 16 | value << 8, R1B, 0) || command(13, rca, R1, 0))
+		return -1;
+	return REG32(SD + 0x10) & 1 << 7 ? -1 : 0;
+}
+
+int storage_init(void)
+{
+	uint32_t ocr;
+	uint64_t t;
+	int khz;
+
+	if (sd_power_on())
+		return -1;
+	REG32(SD + 0x34) = 0xffffffff & ~(1u << 8);	/* show everything in the status register, */
+	REG32(SD + 0x38) = 0;				/* but no interrupts */
+	REG8(SD + 0x2e) = 14;
+	REG8(SD + 0x29) = 0x0f;				/* power */
+	recover();
+	if (set_clock(400) < 0)
+		goto bad;
+	command(0, 0, R0, 0);
+	t = csr_read(time);
+	do {						/* the voltages, and that we count in blocks */
+		if (command(1, 0x40ff8080, R3, 0) || csr_read(time) - t > 1500 * TIMER_MS)
+			goto bad;
+		ocr = REG32(SD + 0x10);
+	} while (!(ocr >> 31));
+	by_block = ocr >> 30 & 1;
+	rca = 1 << 16;
+	if (command(2, 0, R2, 0) || command(3, rca, R1, 0) || command(7, rca, R1B, 0) || command(16, 512, R1, 0))
+		goto bad;
+	if (emmc_switch(183, 2))			/* 8 wires */
+		goto bad;
+	REG8(SD + 0x28) |= 1 << 5;
+	khz = 25000;
+	if (!emmc_switch(185, 1)) {
+		REG8(SD + 0x28) |= 4;			/* high speed */
+		khz = 52000;
+	}
+	khz = set_clock(khz);
+	if (khz < 0)
+		goto bad;
+	ready = 1;
+	kprintf(NAME ": 8 wires, %d kHz\n", khz);
+	return 0;
+bad:
+	kprintf(NAME ": does not start (state %x, answer %x)\n", REG32(SD + 0x24), REG32(SD + 0x10));
+	return -1;
+}
+#else
 int storage_init(void)
 {
 	static uint8_t status[64];
@@ -169,6 +239,7 @@ bad:
 	kprintf("SD card: does not start (state %x, clock was %x)\n", REG32(SD + 0x24), old);
 	return -1;
 }
+#endif
 
 int storage_rw(int write, uint64_t lba, void *p, uint32_t count)
 {
@@ -185,7 +256,7 @@ int storage_rw(int write, uint64_t lba, void *p, uint32_t count)
 			set_clock(25000);		/* perhaps it was too fast */
 		}
 		if (try == 3) {
-			kprintf("SD card: %s error at sector %lu\n", write ? "write" : "read", lba);
+			kprintf(NAME ": %s error at sector %lu\n", write ? "write" : "read", lba);
 			return -1;
 		}
 		b += 512 * n, lba += n, count -= n;

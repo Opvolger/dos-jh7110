@@ -5,4 +5,5 @@
 void net_init(const uint8_t *mac) { (void)mac; }
 void net_tick(void) { }
 void net_stop(void) { }
-void int60(struct frame *f) { f->a3 = 11 << 8, f->a6 = 1; }
+int net_send(const void *data, unsigned size) { (void)data, (void)size; return -1; }
+unsigned net_receive(void *data, unsigned max) { (void)data, (void)max; return 0; }

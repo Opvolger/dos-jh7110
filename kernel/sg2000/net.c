@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
  * Ethernet of the SG2000: Synopsys DesignWare MAC 3.x with a PHY for 100 Mbit/s in the chip. U-Boot sets up the
- * PHY at each start (cvitek.c there), so only the controller is done here. INT 60h is as in ../jh7110/net.c.
+ * PHY at each start (cvitek.c there), so only the controller is done here. INT 60h is in ../net.c.
  */
 #include "sg2000.h"
 
@@ -38,11 +38,6 @@ static uint8_t rx_data[RX][BUFFER] __attribute__((aligned(LINE))), tx_data[TX][B
 static unsigned rx_pos, tx_pos;
 
 static int phy = -1;			/* its address, or -1: no network */
-static unsigned speed;			/* Mbit/s, or 0: no link */
-static int duplex;
-static uint8_t address[6];
-static uint8_t config[64];		/* kept for the programs: see lib/include/net.h */
-static unsigned config_size;
 
 static int wait_clear(unsigned reg, uint32_t bits, unsigned us)
 {
@@ -67,7 +62,7 @@ static void mac_stop(void)
 {
 	REG(DMA_MODE) &= ~DMA_RUN;
 	REG(MAC_CONFIG) &= ~(MAC_RE | MAC_TE);
-	speed = 0;
+	net.speed = 0;
 }
 
 /* The buffer must not be in the cache, or old data could be written over a new frame */
@@ -90,8 +85,8 @@ static void mac_start(unsigned mbit, int full)
 		return;
 	}
 	REG(DMA_BUS) = 1u << 16 | 3u << 14 | 8u << 8;	/* bursts of 8; receiving goes first */
-	REG(MAC_ADDR_HI) = address[5] << 8 | address[4];
-	REG(MAC_ADDR_LO) = (uint32_t)address[3] << 24 | address[2] << 16 | address[1] << 8 | address[0];
+	REG(MAC_ADDR_HI) = net.address[5] << 8 | net.address[4];
+	REG(MAC_ADDR_LO) = (uint32_t)net.address[3] << 24 | net.address[2] << 16 | net.address[1] << 8 | net.address[0];
 	REG(MAC_FILTER) = 0;				/* our address and broadcasts */
 	REG(MAC_FLOW) = 0;
 	REG(DMA_IRQ) = 0;
@@ -114,7 +109,7 @@ static void mac_start(unsigned mbit, int full)
 	REG(DMA_MODE) = DMA_WHOLE | DMA_RUN;
 	REG(MAC_CONFIG) = MAC_MII | (mbit == 100 ? MAC_100 : 0) | (full ? MAC_DUPLEX : 0) | MAC_TE | MAC_RE;
 	mb();
-	speed = mbit, duplex = full;
+	net.speed = mbit, net.duplex = full;
 }
 
 /* from the clock interrupt: look every half second if the cable is there */
@@ -136,9 +131,9 @@ void net_tick(void)
 		mbit = modes & 0x180 ? 100 : modes & 0x60 ? 10 : 0;
 		full = modes & 0x100 || (mbit == 10 && modes & 0x40);
 	}
-	if (mbit == speed && (!mbit || full == duplex))
+	if (mbit == net.speed && (!mbit || full == net.duplex))
 		return;
-	if (speed)
+	if (net.speed)
 		mac_stop();
 	if (mbit)
 		mac_start(mbit, full);
@@ -158,9 +153,9 @@ static int address_from_chip(void)
 	for (int i = 0; i < 8; i++)
 		h = (h ^ ((i < 4 ? a : b) >> i % 4 * 8 & 0xff)) * 0x100000001b3;
 	h ^= h >> 40;
-	address[0] = 2;
+	net.address[0] = 2;
 	for (int i = 1; i < 6; i++)
-		address[i] = h >> 8 * (i - 1);
+		net.address[i] = h >> 8 * (i - 1);
 	return 0;
 }
 
@@ -178,31 +173,33 @@ void net_init(const uint8_t *mac)
 		return;
 	}
 	if (mac && !(mac[0] & 3) && (mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5])) {
-		memcpy(address, mac, 6);		/* a real one */
+		memcpy(net.address, mac, 6);		/* a real one */
 	} else if (address_from_chip()) {
 		if (!mac || (mac[0] & 1)) {
 			kprintf("Network: no address\n");
 			phy = -1;
 			return;
 		}
-		memcpy(address, mac, 6);
+		memcpy(net.address, mac, 6);
 	}
+	net.present = 1;
 	kprintf("Network: DWMAC %x, PHY %x\n", REG(MAC_VERSION) & 0xff, id);
 }
 
 /* before a restart: it must not write to memory any more */
 void net_stop(void)
 {
-	if (phy >= 0 && speed)
+	if (phy >= 0 && net.speed)
 		mac_stop();
 	phy = -1;
+	net.present = 0;
 }
 
-static int send(const void *data, unsigned size)
+int net_send(const void *data, unsigned size)
 {
 	struct descriptor *d = &tx[tx_pos];
 
-	if (!speed || size < 14 || size > FRAME)
+	if (!net.speed || size < 14 || size > FRAME)
 		return -1;
 	for (uint64_t t = csr_read(time);;) {		/* all in use: 32 frames take 4 ms at 100 Mbit/s */
 		cache_flush(d, LINE);
@@ -223,12 +220,11 @@ static int send(const void *data, unsigned size)
 	return 0;
 }
 
-/* the next good frame; returns its size, or 0. Without data: throw it away */
-static unsigned receive(void *data, unsigned max)
+unsigned net_receive(void *data, unsigned max)
 {
 	unsigned size = 0;
 
-	for (unsigned n = 0; speed && !size && n < RX; n++) {
+	for (unsigned n = 0; net.speed && !size && n < RX; n++) {
 		uint32_t status;
 
 		cache_flush(&rx[rx_pos], LINE);
@@ -264,43 +260,3 @@ static unsigned receive(void *data, unsigned max)
  * AH = F3h: AL = 0 get, 1 set: CX bytes (at most 64) at DI that the driver keeps, for the IP address
  * The carry flag is set after an error, with DH = 12 (cannot send) or 11 (no such function)
  */
-void int60(struct frame *f)
-{
-	unsigned cx = f->a2 & 0xffff, n;
-
-	f->a6 = 0;
-	switch (phy >= 0 ? f->a0 >> 8 & 0xff : 0) {
-	case 0x01:
-		f->a0 = 0, f->a1 = 1, f->a2 = 1 << 8, f->a3 = 1;
-		return;
-	case 0x04:
-		if (send((const void *)f->a4, cx))
-			f->a3 = 12 << 8, f->a6 = 1;
-		return;
-	case 0x06:
-		memcpy((void *)f->a5, address, 6);
-		f->a2 = 6;
-		return;
-	case 0xf0:
-		f->a0 = speed, f->a1 = duplex;
-		return;
-	case 0xf1:
-		f->a2 = receive((void *)f->a5, cx);
-		return;
-	case 0xf2:
-		for (n = 0; n < RX && receive(NULL, 0); n++)
-			;
-		return;
-	case 0xf3:
-		if (f->a0 & 1) {
-			config_size = cx < sizeof(config) ? cx : sizeof(config);
-			memcpy(config, (const void *)f->a5, config_size);
-		} else {
-			n = cx < config_size ? cx : config_size;
-			memcpy((void *)f->a5, config, n);
-			f->a2 = n;
-		}
-		return;
-	}
-	f->a3 = 11 << 8, f->a6 = 1;
-}

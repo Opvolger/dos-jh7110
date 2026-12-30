@@ -10,7 +10,7 @@ The boards:
 | StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | **works**; HDMI picture and sound, NVMe disk, 1 Gbit/s network, Doom, Quake and Quake II. All automatic tests pass on the board. [Do it yourself](docs/visionfive-2-lite.md) |
 | Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card, network at 100 Mbit/s. [Do it yourself](docs/milkv-duo-s.md) |
 | Milk-V Duo, the first one (CV1800B, 64 MB), on its IO board | `cv1800b` | the drivers of the Duo S; **works**: Doom with sound, Quake, and Quake II, also on a server over the network. `make test` passes on the board; `docs/milkv-duo.md` |
-| Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
+| Milk-V Jupiter (SpacemiT K1) | `k1` | **DOS starts on the board**, with the serial port and the RAM disk. The drivers for HDMI, USB, eMMC and network are written but have not run on the board yet; no sound. [State and first start](docs/milkv-jupiter.md) |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
 How fast are the games? Pictures per second in `-timedemo demo1`, with sound:
@@ -62,7 +62,7 @@ directory with its drivers.
 | Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board joins a server on a PC (59 pictures/s, ping 16 ms); Quake and Quake II on the board are the server for a player on a PC. Doom: not yet |
 | Step 12: system information, like `neofetch` | ⬜ | not started; shows the RISC-V CPU and the board |
 | Step 13: several boards, Milk-V Duo S | 🔶 | the Duo S starts DOS from its SD card; Doom, Quake and Quake II played by the user on a DisplayLink screen (2026-12-30). SD card 17-19 MB/s read, 10 MB/s write. All tests pass on the VisionFive with the split kernel. Next: merge into `main` |
-| Step 14: Milk-V Jupiter | 🔶 | `make test` passes in QEMU; only serial port and RAM disk |
+| Step 14: Milk-V Jupiter | 🔶 | started on the board (2026-12-30), serial port and RAM disk. USB, eMMC and network pass their tests in QEMU only; HDMI is not tested at all; no sound |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
@@ -75,6 +75,7 @@ and what can go wrong.
 | StarFive VisionFive 2 Lite | [docs/visionfive-2-lite.md](docs/visionfive-2-lite.md) | `make -j8` |
 | Milk-V Duo S | [docs/milkv-duo-s.md](docs/milkv-duo-s.md) | `make -j8 BOARD=sg2000` |
 | Milk-V Duo, 64 MB, on its IO board | [docs/milkv-duo.md](docs/milkv-duo.md) | `make -j8 BOARD=cv1800b` |
+| Milk-V Jupiter (not finished) | [docs/milkv-jupiter.md](docs/milkv-jupiter.md) | `make -j8 BOARD=k1` |
 
 ### Get the source and build it
 
@@ -284,8 +285,12 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Another name for the repository on GitHub: `dos-riscv`
 14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
    - [x] Kernel with serial port, timer and RAM disk; tested on a model
-   - [ ] Start it on the board
-   - [ ] USB, screen, disk, in that order
+   - [x] Start it on the board (2026-12-30, over the network)
+   - [x] Drivers: USB, HDMI, eMMC, network, restart with the watchdog; USB, eMMC and network tested on the model
+   - [ ] `make BOARD=k1 test` on the board, then each of these drivers
+   - [ ] DOS on the eMMC, that starts by itself
+   - [ ] Sound
+   - [ ] Doom, Quake and Quake II, and their speed
 15. [ ] Milk-V Duo with 64 MB on its IO board (see `docs/milkv-duo.md`).
    - [x] Kernel with the drivers of the Duo S, a model with 64 MB, card image
    - [x] Doom, Quake and Quake II in 64 MB, on the model
@@ -303,7 +308,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
 1. **VisionFive** (cable and power plug as always): `make test`, then `make testvideo testsound testnvme`, then a game. Nothing should
    have changed. If something fails, `git switch main` is the old state. `make installdos` only after that.
 2. **Duo S:** done on 2026-12-30, see the progress log.
-3. **Jupiter,** if there is time: `make BOARD=k1 run`.
+3. **Jupiter:** see *Next* in `docs/milkv-jupiter.md`. Do not switch off its plug: it may not start again by itself.
 
 Assumptions made while the user was away, right for the Duo S: it has an SD card (not eMMC), is started in the RISC-V position of its switch, and is
 reached with the same serial adapter as the VisionFive (`SERIAL_PORT` chooses another one).
@@ -380,7 +385,7 @@ the GPL-2.0-or-later under *Design*.
 - **Keyboard** (`kernel/keyboard.c`): serial and USB keys go to the same `INT 16h`. New calls for games:
   AH=F0h gives the next key event (bits 0-7 scan code, bit 8 extended, bit 9 released, 0 = none) and AH=F2h
   tells if a key is down. A key from the serial terminal counts as released after 0.1 s.
-- **USB** (`kernel/jh7110/usb.c`, `kernel/hid.c`): xHCI, hubs, hot plug, boot protocol. After the start nothing
+- **USB** (`kernel/xhci/usb.c`, `kernel/hid.c`): xHCI, hubs, hot plug, boot protocol. After the start nothing
   waits: small state machines run from interrupt 100 and from the clock tick.
 - **Mouse** (`kernel/mouse.c`): `INT 33h` functions 0 to 8, 0Bh, 0Fh, 21h, 24h; a cursor in text mode only.
 - **Sound** (`kernel/jh7110/sound.c`): a DMA ring of 16 x 20 ms that never stops. `INT 66h`: AH=00h present (AX = 0100h),
@@ -414,11 +419,13 @@ the GPL-2.0-or-later under *Design*.
 Makefile          make / make run / make test / make clean (make help)
 kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry, interrupts), bios.c (screen),
                   keyboard.c, mouse.c, hid.c, video.c and font.c, console.c (UART), sbi.c, fdt.c,
-                  disk.c (drives), ramdisk.c
-kernel/jh7110/    VisionFive 2 Lite: board.c, hdmi.c, sound.c, usb.c, nvme.c, net.c
-kernel/sg2000/    Milk-V Duo S: board.c, dwc2.c (USB), dlink.c (DisplayLink screen), sdhci.c (SD card)
+                  disk.c (drives), ramdisk.c, net.c (INT 60h)
+kernel/jh7110/    VisionFive 2 Lite: board.c, hdmi.c, sound.c, usb_power.c, nvme.c, net.c
+kernel/sg2000/    Milk-V Duo S: board.c, dwc2.c (USB), dlink.c (DisplayLink screen), sound.c, net.c
 kernel/cv1800b/   Milk-V Duo, 64 MB: only settings, the drivers are those of sg2000/
-kernel/k1/        Milk-V Jupiter: only board.c
+kernel/k1/        Milk-V Jupiter: board.c, hdmi.c, usb_power.c, net.c
+kernel/xhci/      USB for the VisionFive and the Jupiter
+kernel/sdhci/     SD card (Duo S, Duo) and eMMC (Jupiter)
 kernel/virt/      the "virt" machine of QEMU
 kernel/stub/      empty drivers
 docs/             designs of the drivers
@@ -652,3 +659,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The rest of the tests pass on the VisionFive too: `testvideo`, `testsound` and all 12 sizes of `testvesa`. The new version, with the repaired
   sound of Quake II, is on its NVMe disk and starts by itself. The speed of the games did not change by the split into boards.
 - **2026-12-30:** `dos-riscv` merged into `main`. The GitHub repository is renamed from `dos-jh7110` to `dos-riscv`.
+- **2026-12-30:** First start on the Milk-V Jupiter, over the network: DOS works on the serial port with the RAM disk. The SBI cannot restart the board
+  (error -2), so the kernel uses the watchdog now. After some power cuts the board did not start by itself any more and waits for its power button, so the rest is
+  written without it: HDMI, USB, eMMC and network. All but HDMI pass their tests on the models. The xHCI driver (`kernel/xhci/`), the
+  SDHCI driver (`kernel/sdhci/`) and `INT 60h` (`kernel/net.c`) are now shared by the boards. **The VisionFive has not been tested on the board with these changes.**

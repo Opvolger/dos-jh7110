@@ -39,12 +39,6 @@ static volatile uint32_t rx[RX][4] __attribute__((aligned(64))), tx[TX][4] __att
 static uint8_t rx_data[RX][BUFFER] __attribute__((aligned(64))), tx_data[TX][BUFFER] __attribute__((aligned(64)));
 static unsigned rx_pos, tx_pos;
 
-static int present;			/* there is a PHY */
-static unsigned speed;			/* Mbit/s, or 0: no link */
-static int duplex;
-static uint8_t address[6];
-static uint8_t config[64];		/* kept for the programs: see lib/include/net.h */
-static unsigned config_size;
 
 static int wait_clear(unsigned reg, uint32_t bits, unsigned us)
 {
@@ -97,7 +91,7 @@ static void mac_stop(void)
 	REG(CH_TX) &= ~1u;
 	REG(MAC_CONFIG) &= ~(MAC_RE | MAC_TE);
 	REG(CH_RX) &= ~1u;
-	speed = 0;
+	net.speed = 0;
 }
 
 static void rx_give(unsigned i)
@@ -122,8 +116,8 @@ static int mac_start(unsigned mbit, int full)
 		return -1;
 	}
 	REG(DMA_BUS) = 3u << 24 | 3u << 16 | 7u << 1;	/* bursts up to 16, 4 at the same time */
-	REG(MAC_ADDR_HI) = ON | address[5] << 8 | address[4];
-	REG(MAC_ADDR_LO) = (uint32_t)address[3] << 24 | address[2] << 16 | address[1] << 8 | address[0];
+	REG(MAC_ADDR_HI) = ON | net.address[5] << 8 | net.address[4];
+	REG(MAC_ADDR_LO) = (uint32_t)net.address[3] << 24 | net.address[2] << 16 | net.address[1] << 8 | net.address[0];
 	REG(MAC_FILTER) = 0;				/* our address and broadcasts */
 	REG(MAC_RXQ) = 2;
 	fifo = REG(MAC_FEATURE1);			/* sizes of the FIFOs: 128 << n bytes */
@@ -148,7 +142,7 @@ static int mac_start(unsigned mbit, int full)
 	REG(MAC_CONFIG) = MAC_STRIP | (mbit == 1000 ? 0 : mbit == 100 ? MAC_MII | MAC_100 : MAC_MII)
 		| (full ? MAC_DUPLEX : 0) | MAC_TE | MAC_RE;
 	REG(CH_RX_TAIL) = (uint64_t)&rx[RX - 1];
-	speed = mbit, duplex = full;
+	net.speed = mbit, net.duplex = full;
 	return 0;
 }
 
@@ -159,16 +153,16 @@ void net_tick(void)
 	int s;
 	unsigned mbit = 0;
 
-	if (!present || ++count % 9)
+	if (!net.present || ++count % 9)
 		return;
 	s = phy_read(0x11);
 	if (s < 0)
 		return;
 	if ((s & 0xc00) == 0xc00 && s >> 14 != 3)		/* link, and speed found */
 		mbit = s >> 14 == 2 ? 1000 : s >> 14 == 1 ? 100 : 10;
-	if (mbit == speed && (!mbit || (s >> 13 & 1) == duplex))
+	if (mbit == net.speed && (!mbit || (s >> 13 & 1) == net.duplex))
 		return;
-	if (speed)
+	if (net.speed)
 		mac_stop();
 	if (mbit) {
 		phy_ext(0xa003, 1 << 14, mbit >= 100 ? 1 << 14 : 0);	/* the clock to the PHY upside down */
@@ -204,7 +198,7 @@ void net_init(const uint8_t *mac)
 		kprintf("Network: U-Boot gave no address\n");
 		return;
 	}
-	memcpy(address, mac, 6);
+	memcpy(net.address, mac, 6);
 
 	/* as in the device tree of the VisionFive 2 Lite: 1.5 ns delay both ways, strength of the signals */
 	phy_ext(0xa001, 1 << 8, 0);
@@ -218,23 +212,23 @@ void net_init(const uint8_t *mac)
 	v = phy_read(0);
 	if (v & (1 << 11 | 1 << 10) || !(v & 1 << 12))		/* asleep, or not negotiating */
 		phy_write(0, 1 << 12 | 1 << 9);
-	present = 1;
+	net.present = 1;
 	kprintf("Network: YT8531\n");
 }
 
 /* before a restart: it must not write to memory any more */
 void net_stop(void)
 {
-	if (present && speed)
+	if (net.present && net.speed)
 		mac_stop();
-	present = 0;
+	net.present = 0;
 }
 
-static int send(const void *data, unsigned size)
+int net_send(const void *data, unsigned size)
 {
 	volatile uint32_t *d = tx[tx_pos];
 
-	if (!speed || size < 14 || size > FRAME)
+	if (!net.speed || size < 14 || size > FRAME)
 		return -1;
 	for (uint64_t t = csr_read(time); d[3] & OWN;)		/* all in use: 32 frames take 0.4 ms at 1 Gbit/s */
 		if (csr_read(time) - t > 4 * 50000)
@@ -251,12 +245,11 @@ static int send(const void *data, unsigned size)
 	return 0;
 }
 
-/* the next good frame; returns its size, or 0. Without data: throw it away */
-static unsigned receive(void *data, unsigned max)
+unsigned net_receive(void *data, unsigned max)
 {
 	unsigned size = 0;
 
-	for (unsigned n = 0; speed && !size && n < RX; n++) {
+	for (unsigned n = 0; net.speed && !size && n < RX; n++) {
 		uint32_t flags = rx[rx_pos][3];
 
 		if (flags & OWN)
@@ -275,57 +268,4 @@ static unsigned receive(void *data, unsigned max)
 		rx_pos = (rx_pos + 1) % RX;
 	}
 	return size;
-}
-
-/*
- * INT 60h, with the function numbers of a packet driver where they exist. Pointers are in SI and DI.
- * AH = 1: AX = 0, BX = version, CL = number of functions, CH = class (1: Ethernet), DX = type
- * AH = 4: send the CX bytes at SI: a whole Ethernet frame without checksum
- * AH = 6: copy our address of 6 bytes to DI, CX = 6
- * New, instead of a function that the driver calls:
- * AH = F0h: AX = speed in Mbit/s or 0 (no cable), BX = 1 for full duplex
- * AH = F1h: next received frame to DI, CX = size of the buffer; CX = size of the frame, 0 = there is none
- * AH = F2h: forget all frames that were received
- * AH = F3h: AL = 0 get, 1 set: CX bytes (at most 64) at DI that the driver keeps, for the IP address
- * The carry flag is set after an error, with DH = 12 (cannot send) or 11 (no such function)
- */
-void int60(struct frame *f)
-{
-	unsigned cx = f->a2 & 0xffff, n;
-
-	f->a6 = 0;
-	switch (present ? f->a0 >> 8 & 0xff : 0) {
-	case 0x01:
-		f->a0 = 0, f->a1 = 1, f->a2 = 1 << 8, f->a3 = 1;
-		return;
-	case 0x04:
-		if (send((const void *)f->a4, cx))
-			f->a3 = 12 << 8, f->a6 = 1;
-		return;
-	case 0x06:
-		memcpy((void *)f->a5, address, 6);
-		f->a2 = 6;
-		return;
-	case 0xf0:
-		f->a0 = speed, f->a1 = duplex;
-		return;
-	case 0xf1:
-		f->a2 = receive((void *)f->a5, cx);
-		return;
-	case 0xf2:
-		for (n = 0; n < RX && receive(NULL, 0); n++)
-			;
-		return;
-	case 0xf3:
-		if (f->a0 & 1) {
-			config_size = cx < sizeof(config) ? cx : sizeof(config);
-			memcpy(config, (const void *)f->a5, config_size);
-		} else {
-			n = cx < config_size ? cx : config_size;
-			memcpy((void *)f->a5, config, n);
-			f->a2 = n;
-		}
-		return;
-	}
-	f->a3 = 11 << 8, f->a6 = 1;
 }

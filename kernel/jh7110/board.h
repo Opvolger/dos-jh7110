@@ -12,4 +12,5 @@
 #define PLIC_BASE 0x0c000000ul
 #define PLIC_CONTEXT(hart) (2 * (hart))	/* S-mode of harts 1..4; hart 0 is another core */
 #define PLIC_WORDS 5
+#define USB_IRQ 100
 #define ETHERNET_NODE "ethernet@16030000"	/* in the device tree, below /soc */

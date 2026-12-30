@@ -3,7 +3,7 @@
  * USB 2.0 host of the Milk-V Duo S (SG2000): the Synopsys DWC2 controller, hubs, hot plug, keyboards and
  * mice, the bulk endpoint of a DisplayLink adapter for dlink.c, and a sound card for sound.c. See docs/milkv-duo-s.md.
  *
- * The hubs, ports and devices work as in ../jh7110/usb.c, with small state machines ("tasks"). This
+ * The hubs, ports and devices work as in ../xhci/usb.c, with small state machines ("tasks"). This
  * controller is simpler than xHCI: it has "host channels" that do one transfer each, and for slow devices
  * behind a fast hub we do both halves of the "split transactions" ourselves.
  *
@@ -388,7 +388,7 @@ static int parse_sound(struct dev *d, int len)
 	return sound.size != 0;
 }
 
-/* ---- tasks, see ../jh7110/usb.c ---- */
+/* ---- tasks, see ../xhci/usb.c ---- */
 
 #define TASK static int at; switch (at) { case 0:
 #define WAIT(condition) do { at = __LINE__; __attribute__((fallthrough)); case __LINE__: \

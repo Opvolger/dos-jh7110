@@ -21,6 +21,9 @@ _Static_assert(sizeof(struct frame) == 288, "entry.S FRAME");
 #define csr_read(r) ({ uint64_t v_; asm volatile("csrr %0, " #r : "=r"(v_)); v_; })
 #define csr_set(r, v) asm volatile("csrs " #r ", %0" :: "r"((uint64_t)(v)))
 #define csr_clear(r, v) asm volatile("csrc " #r ", %0" :: "r"((uint64_t)(v)))
+#ifndef dma_flush		/* before and after a device uses this memory */
+#define dma_flush(p, n) ((void)0)	/* the devices of most boards look in the cache */
+#endif
 #define SSTATUS_SIE 2
 #define SSTATUS_SPP 0x100
 #define SIE_STIE 0x20
@@ -103,10 +106,19 @@ void sound_tone(unsigned hz, unsigned ms);
 void sound_stop(void);
 void int66(struct frame *f);
 
-/* net.c */
+/* net.c of the board; without a network the ones in stub/net.c */
+extern struct net {
+	int present;			/* there is a controller and a PHY */
+	unsigned speed;			/* Mbit/s, or 0: no link */
+	int duplex;
+	uint8_t address[6];
+} net;
 void net_init(const uint8_t *mac);
 void net_tick(void);
 void net_stop(void);
+int net_send(const void *data, unsigned size);		/* returns 0 if ok */
+unsigned net_receive(void *data, unsigned max);		/* the next good frame: its size, or 0. Without data: throw it away */
+/* net.c */
 void int60(struct frame *f);
 
 /* entry.S */

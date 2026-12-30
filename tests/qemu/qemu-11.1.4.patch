@@ -1,6 +1,229 @@
-diff -ruN a/hw/net/meson.build b/hw/net/meson.build
---- a/hw/net/meson.build
-+++ b/hw/net/meson.build
+--- a/hw/net/k1_emac.c	1970-01-01 01:00:00.000000000 +0100
++++ b/hw/net/k1_emac.c	1970-01-01 01:00:00.000000000 +0100
+@@ -0,0 +1,221 @@
++/*
++ * The Ethernet controller of the SpacemiT K1 with a Realtek RTL8211F PHY, only what a simple driver needs: no
++ * interrupts, statistics and filter for multicasts. The registers are from Linux 7.3, k1_emac.h.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "qemu/bswap.h"
++#include "qemu/log.h"
++#include "hw/core/qdev-properties.h"
++#include "hw/core/sysbus.h"
++#include "net/net.h"
++#include "net/eth.h"
++#include "system/dma.h"
++
++#define TYPE_K1_EMAC "k1-emac"
++OBJECT_DECLARE_SIMPLE_TYPE(K1EmacState, K1_EMAC)
++
++#define OWN      BIT(31)
++#define RING_END BIT(26)
++
++struct K1EmacState {
++    SysBusDevice parent;
++    MemoryRegion mmio;
++    NICState *nic;
++    NICConf conf;
++    uint32_t reg[0x420 / 4];
++    uint32_t tx, rx;                 /* current descriptors */
++    uint16_t page, bmcr, txcr, rxcr;
++};
++
++static bool link_up(K1EmacState *s) { return !qemu_get_queue(s->nic)->link_down; }
++
++static uint16_t phy_read(K1EmacState *s, int r)
++{
++    switch (r) {
++    case 0: return s->bmcr;
++    case 1: return 0x7949 | (link_up(s) ? 0x24 : 0);
++    case 2: return 0x001c;
++    case 3: return 0xc916;
++    case 0x11: return s->page == 0xd08 ? s->txcr : 0;
++    case 0x15: return s->page == 0xd08 ? s->rxcr : 0;
++    case 0x1a: return s->page == 0xa43 && link_up(s) ? 2 << 4 | 1 << 3 | 1 << 2 : 0;
++    case 0x1f: return s->page;
++    }
++    return 0;
++}
++
++static void phy_write(K1EmacState *s, int r, uint16_t v)
++{
++    switch (r) {
++    case 0: s->bmcr = v & ~(BIT(15) | BIT(9)); break;
++    case 0x11: if (s->page == 0xd08) { s->txcr = v; } break;
++    case 0x15: if (s->page == 0xd08) { s->rxcr = v; } break;
++    case 0x1f: s->page = v; break;
++    }
++}
++
++static bool delays_ok(K1EmacState *s) { return (s->txcr & BIT(8)) && (s->rxcr & BIT(3)); }
++
++static void send_all(K1EmacState *s)
++{
++    uint8_t buf[4096];
++
++    while ((s->reg[4 / 4] & 1) && (s->reg[0x104 / 4] & 1)) {
++        uint32_t d[4], n;
++
++        dma_memory_read(&address_space_memory, s->tx, d, sizeof(d), MEMTXATTRS_UNSPECIFIED);
++        if (!(le32_to_cpu(d[0]) & OWN)) {
++            break;
++        }
++        n = le32_to_cpu(d[1]) & 0xfff;
++        if ((le32_to_cpu(d[1]) >> 29 & 3) != 3 || !n || !delays_ok(s)) {
++            qemu_log("ERROR: k1-emac: bad frame to send, control %x\n", le32_to_cpu(d[1]));
++        } else {
++            dma_memory_read(&address_space_memory, le32_to_cpu(d[2]), buf, n, MEMTXATTRS_UNSPECIFIED);
++            qemu_send_packet(qemu_get_queue(s->nic), buf, n);
++        }
++        d[0] = 0;
++        dma_memory_write(&address_space_memory, s->tx, d, 4, MEMTXATTRS_UNSPECIFIED);
++        s->tx = le32_to_cpu(d[1]) & RING_END ? s->reg[0x1c / 4] : s->tx + 16;
++    }
++}
++
++static bool can_receive(NetClientState *nc)
++{
++    K1EmacState *s = qemu_get_nic_opaque(nc);
++    uint32_t status;
++
++    if (!(s->reg[4 / 4] & 2) || !(s->reg[0x108 / 4] & 1)) {
++        return false;
++    }
++    dma_memory_read(&address_space_memory, s->rx, &status, 4, MEMTXATTRS_UNSPECIFIED);
++    return le32_to_cpu(status) & OWN;
++}
++
++static bool for_us(K1EmacState *s, const uint8_t *buf)
++{
++    if (buf[0] & 1) {
++        return is_broadcast_ether_addr(buf);
++    }
++    for (int i = 0; i < 6; i++) {
++        if (buf[i] != (s->reg[0x120 / 4 + i / 2] >> i % 2 * 8 & 0xff)) {
++            return false;
++        }
++    }
++    return true;
++}
++
++static ssize_t receive(NetClientState *nc, const uint8_t *buf, size_t size)
++{
++    K1EmacState *s = qemu_get_nic_opaque(nc);
++    uint32_t d[4];
++
++    if (!can_receive(nc)) {
++        return 0;
++    }
++    if (!for_us(s, buf) || size + 4 > s->reg[0x10c / 4] || !delays_ok(s)) {
++        return size;
++    }
++    dma_memory_read(&address_space_memory, s->rx, d, sizeof(d), MEMTXATTRS_UNSPECIFIED);
++    if (size + 4 > (le32_to_cpu(d[1]) & 0xfff)) {
++        qemu_log("ERROR: k1-emac: buffer too small\n");
++        return size;
++    }
++    dma_memory_write(&address_space_memory, le32_to_cpu(d[2]), buf, size, MEMTXATTRS_UNSPECIFIED);
++    d[0] = cpu_to_le32(3u << 29 | (size + 4));
++    dma_memory_write(&address_space_memory, s->rx, d, 4, MEMTXATTRS_UNSPECIFIED);
++    s->rx = le32_to_cpu(d[1]) & RING_END ? s->reg[0x20 / 4] : s->rx + 16;
++    return size;
++}
++
++static uint64_t emac_read(void *opaque, hwaddr a, unsigned size)
++{
++    return K1_EMAC(opaque)->reg[a / 4];
++}
++
++static void emac_write(void *opaque, hwaddr a, uint64_t v, unsigned size)
++{
++    K1EmacState *s = opaque;
++
++    s->reg[a / 4] = v;
++    switch (a) {
++    case 0:
++        if (v & 1) {
++            s->reg[4 / 4] = 0;
++        }
++        break;
++    case 0x14:
++        send_all(s);
++        break;
++    case 0x04: case 0x18: case 0x108:
++        qemu_flush_queued_packets(qemu_get_queue(s->nic));
++        break;
++    case 0x1c:
++        s->tx = v;
++        break;
++    case 0x20:
++        s->rx = v;
++        break;
++    case 0x1a0:
++        if (v & BIT(15)) {
++            bool ours = (v & 31) == 1;
++
++            if (v & BIT(10)) {
++                s->reg[0x1a4 / 4] = ours ? phy_read(s, v >> 5 & 31) : 0xffff;
++            } else if (ours) {
++                phy_write(s, v >> 5 & 31, s->reg[0x1a4 / 4]);
++            }
++            s->reg[a / 4] &= ~BIT(15);
++        }
++        break;
++    }
++}
++
++static const MemoryRegionOps emac_ops = {
++    .read = emac_read, .write = emac_write, .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 4, .max_access_size = 4 },
++};
++
++static void link_changed(NetClientState *nc) { }
++
++static NetClientInfo emac_net = {
++    .type = NET_CLIENT_DRIVER_NIC, .size = sizeof(NICState),
++    .can_receive = can_receive, .receive = receive, .link_status_changed = link_changed,
++};
++
++static void emac_realize(DeviceState *dev, Error **errp)
++{
++    K1EmacState *s = K1_EMAC(dev);
++
++    memory_region_init_io(&s->mmio, OBJECT(dev), &emac_ops, s, TYPE_K1_EMAC, 0x420);
++    sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->mmio);
++    qemu_macaddr_default_if_unset(&s->conf.macaddr);
++    s->nic = qemu_new_nic(&emac_net, &s->conf, TYPE_K1_EMAC, dev->id, &dev->mem_reentrancy_guard, s);
++}
++
++static void emac_reset(DeviceState *dev)
++{
++    K1EmacState *s = K1_EMAC(dev);
++
++    memset(s->reg, 0, sizeof(s->reg));
++    s->page = 0xa42, s->bmcr = 0x1140, s->txcr = s->rxcr = 0;
++}
++
++static const Property emac_properties[] = { DEFINE_NIC_PROPERTIES(K1EmacState, conf) };
++
++static void emac_class_init(ObjectClass *oc, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(oc);
++
++    dc->realize = emac_realize;
++    device_class_set_legacy_reset(dc, emac_reset);
++    device_class_set_props(dc, emac_properties);
++}
++
++static const TypeInfo emac_types[] = {
++    { .name = TYPE_K1_EMAC, .parent = TYPE_SYS_BUS_DEVICE, .instance_size = sizeof(K1EmacState),
++      .class_init = emac_class_init },
++};
++DEFINE_TYPES(emac_types)
+--- a/hw/net/meson.build	2026-11-30 19:05:44.000000000 +0100
++++ b/hw/net/meson.build	2026-12-30 22:12:56.166327307 +0100
 @@ -38,6 +38,7 @@
  system_ss.add(when: 'CONFIG_FTGMAC100', if_true: files('ftgmac100.c'))
  system_ss.add(when: 'CONFIG_SUNGEM', if_true: files('sungem.c'))
@@ -9,9 +232,13 @@ diff -ruN a/hw/net/meson.build b/hw/net/meson.build
  system_ss.add(when: 'CONFIG_NPCM8XX', if_true: files('npcm_pcs.c'))
  
  system_ss.add(when: 'CONFIG_COLDFIRE', if_true: files('mcf_fec.c'))
-diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
---- a/hw/riscv/duos.c
-+++ b/hw/riscv/duos.c
+@@ -70,3 +71,4 @@
+ system_ss.add(files('rocker/rocker-hmp-cmds.c'))
+ 
+ subdir('can')
++system_ss.add(when: 'CONFIG_DUOS', if_true: files('k1_emac.c'))
+--- a/hw/riscv/duos.c	1970-01-01 01:00:00.000000000 +0100
++++ b/hw/riscv/duos.c	1970-01-01 01:00:00.000000000 +0100
 @@ -0,0 +1,257 @@
 +/*
 + * A small part of the Milk-V Duo S (Sophgo SG2000, 512 MB: machine "duos") and the first Milk-V Duo on
@@ -270,10 +497,9 @@ diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
 +    },
 +};
 +DEFINE_TYPES(duos_types)
-diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
---- a/hw/riscv/jupiter.c
-+++ b/hw/riscv/jupiter.c
-@@ -0,0 +1,196 @@
+--- a/hw/riscv/jupiter.c	1970-01-01 01:00:00.000000000 +0100
++++ b/hw/riscv/jupiter.c	1970-01-01 01:00:00.000000000 +0100
+@@ -0,0 +1,244 @@
 +/*
 + * A very small part of the Milk-V Jupiter (SpacemiT K1), enough to start DOS for RISC-V: eight cores,
 + * RAM from address 0 with a hole at 2 GB, UART0, PLIC and CLINT. The addresses are from Linux 7.3,
@@ -292,9 +518,15 @@ diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
 +#include "hw/intc/riscv_aclint.h"
 +#include "hw/intc/sifive_plic.h"
 +#include "hw/misc/sifive_test.h"
++#include "hw/misc/unimp.h"
 +#include "hw/riscv/boot.h"
++#include "hw/sd/sd.h"
++#include "hw/sd/sdhci.h"
++#include "system/blockdev.h"
 +#include "hw/riscv/machines-qom.h"
 +#include "hw/riscv/riscv_hart.h"
++#include "hw/usb/hcd-dwc3.h"
++#include "net/net.h"
 +#include "system/address-spaces.h"
 +#include "system/device_tree.h"
 +#include "system/system.h"
@@ -310,6 +542,10 @@ diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
 +#define PLIC_BASE   0xe0000000
 +#define CLINT_BASE  0xe4000000
 +#define UART_BASE   0xd4017000
++#define USB_BASE    0xc0a00000
++#define USB_PHY     0xc0a30000
++#define EMAC_BASE   0xcac80000
++#define EMMC_BASE   0xd4281000
 +#define ROM_BASE    0xffe00000
 +#define TEST_BASE   0xffd00000      /* not in the K1: only so that OpenSBI can reset */
 +#define TIMEBASE    24000000
@@ -318,7 +554,7 @@ diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
 +struct JupiterState {
 +    MachineState parent;
 +    RISCVHartArrayState cpu;
-+    MemoryRegion rom, low, high;
++    MemoryRegion rom, low, high, phy;
 +};
 +
 +static void add_memory(void *fdt, const char *name, uint64_t base, uint64_t size)
@@ -387,6 +623,8 @@ diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
 +    qemu_fdt_setprop_cell(fdt, "/soc/serial@d4017000", "clock-frequency", 14745600);
 +    qemu_fdt_setprop_cell(fdt, "/soc/serial@d4017000", "reg-shift", 2);
 +    qemu_fdt_setprop_cell(fdt, "/soc/serial@d4017000", "reg-io-width", 4);
++    add_device(fdt, "/soc/ethernet@cac80000", "spacemit,k1x-emac", EMAC_BASE, 0x420);
++    qemu_fdt_setprop(fdt, "/soc/ethernet@cac80000", "local-mac-address", (uint8_t[]){ 2, 0, 0, 0x12, 0x34, 0x56 }, 6);
 +    add_device(fdt, "/soc/test@ffd00000", "syscon", TEST_BASE, 0x1000);
 +    qemu_fdt_setprop_cell(fdt, "/soc/test@ffd00000", "phandle", 100);
 +    qemu_fdt_add_subnode(fdt, "/reboot");
@@ -405,7 +643,8 @@ diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
 +    char plic_config[] = "MS,MS,MS,MS,MS,MS,MS,MS";
 +    RISCVBootInfo info = { 0 };
 +    hwaddr fw = 0;
-+    DeviceState *plic;
++    DeviceState *plic, *dev;
++    DriveInfo *di;
 +
 +    if (machine->ram_size <= LOW_RAM) {
 +        error_setg(&error_fatal, "this machine needs more than 2 GB of RAM");
@@ -429,6 +668,41 @@ diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
 +    riscv_aclint_mtimer_create(CLINT_BASE + 0x4000, RISCV_ACLINT_DEFAULT_MTIMER_SIZE, 0, HARTS,
 +                               RISCV_ACLINT_DEFAULT_MTIMECMP, RISCV_ACLINT_DEFAULT_MTIME, TIMEBASE, true);
 +    serial_mm_init(mem, UART_BASE, 2, qdev_get_gpio_in(plic, 42), 399193, serial_hd(0), DEVICE_LITTLE_ENDIAN);
++
++    /* the USB controller. Its PHY: only registers that keep their value, and the PLL is ready */
++    dev = qdev_new(TYPE_USB_DWC3);
++    qdev_prop_set_uint32(dev, "intrs", 1);
++    qdev_prop_set_uint32(dev, "slots", 16);
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
++    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, USB_BASE);
++    sysbus_connect_irq(SYS_BUS_DEVICE(&USB_DWC3(dev)->sysbus_xhci), 0, qdev_get_gpio_in(plic, 125));
++    memory_region_init_ram(&s->phy, NULL, "jupiter.usb-phy", 0x1000, &error_fatal);
++    memory_region_add_subregion(mem, USB_PHY, &s->phy);
++    address_space_stl_le(&address_space_memory, USB_PHY + 4, 1, MEMTXATTRS_UNSPECIFIED, NULL);
++    dev = qdev_new("k1-emac");
++    qemu_configure_nic_device(dev, true, NULL);
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
++    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, EMAC_BASE);
++    /* the eMMC */
++    dev = qdev_new(TYPE_SYSBUS_SDHCI);
++    qdev_prop_set_uint8(dev, "sd-spec-version", 3);
++    qdev_prop_set_uint64(dev, "capareg", 0x057834b4);
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
++    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, EMMC_BASE);
++    di = drive_get(IF_SD, 0, 0);
++    if (di) {
++        DeviceState *card = qdev_new(TYPE_EMMC);
++
++        qdev_prop_set_drive_err(card, "drive", blk_by_legacy_dinfo(di), &error_fatal);
++        qdev_realize_and_unref(card, qdev_get_child_bus(dev, "sd-bus"), &error_fatal);
++    }
++    create_unimplemented_device("jupiter.emmc-phy", EMMC_BASE + 0x100, 0x100);
++    /* these read as 0: so the kernel sees that U-Boot has not switched on HDMI */
++    create_unimplemented_device("jupiter.pins", 0xd401e000, 0x1000);
++    create_unimplemented_device("jupiter.gpio", 0xd4019000, 0x1000);
++    create_unimplemented_device("jupiter.apmu", 0xd4282000, 0x1000);
++    create_unimplemented_device("jupiter.mpmu", 0xd4050000, 0x2000);
++    create_unimplemented_device("jupiter.watchdog", 0xd4080000, 0x1000);
 +
 +    sifive_test_create(TEST_BASE);
 +
@@ -470,10 +744,9 @@ diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
 +    },
 +};
 +DEFINE_TYPES(jupiter_types)
-diff -ruN a/hw/riscv/Kconfig b/hw/riscv/Kconfig
---- a/hw/riscv/Kconfig
-+++ b/hw/riscv/Kconfig
-@@ -162,3 +162,17 @@
+--- a/hw/riscv/Kconfig	2026-11-30 19:05:45.000000000 +0100
++++ b/hw/riscv/Kconfig	2026-12-30 22:03:48.431647910 +0100
+@@ -162,3 +162,18 @@
      select SERIAL_MM
      select UNIMP
      select K230_WDT
@@ -490,10 +763,10 @@ diff -ruN a/hw/riscv/Kconfig b/hw/riscv/Kconfig
 +    select SDHCI
 +    select SD
 +    select USB_DWC2
++    select USB_DWC3
 +    select USB_DISPLAYLINK
-diff -ruN a/hw/riscv/meson.build b/hw/riscv/meson.build
---- a/hw/riscv/meson.build
-+++ b/hw/riscv/meson.build
+--- a/hw/riscv/meson.build	2026-11-30 19:05:45.000000000 +0100
++++ b/hw/riscv/meson.build	2026-12-30 15:00:56.825960933 +0100
 @@ -20,5 +20,6 @@
  riscv_ss.add(when: 'CONFIG_RISCV_MIPS_CPS', if_true: files('cps.c'))
  riscv_ss.add(when: 'CONFIG_MIPS_BOSTON_AIA', if_true: files('boston-aia.c'))
@@ -501,9 +774,8 @@ diff -ruN a/hw/riscv/meson.build b/hw/riscv/meson.build
 +riscv_ss.add(when: 'CONFIG_DUOS', if_true: files('duos.c', 'jupiter.c'))
  
  hw_arch += {'riscv': riscv_ss}
-diff -ruN a/hw/usb/dev-displaylink.c b/hw/usb/dev-displaylink.c
---- a/hw/usb/dev-displaylink.c
-+++ b/hw/usb/dev-displaylink.c
+--- a/hw/usb/dev-displaylink.c	1970-01-01 01:00:00.000000000 +0100
++++ b/hw/usb/dev-displaylink.c	1970-01-01 01:00:00.000000000 +0100
 @@ -0,0 +1,362 @@
 +/*
 + * An old (USB 2.0) DisplayLink adapter, as the "udl" driver of Linux knows it. It decodes the
@@ -867,9 +1139,8 @@ diff -ruN a/hw/usb/dev-displaylink.c b/hw/usb/dev-displaylink.c
 +    { .name = TYPE_DLINK, .parent = TYPE_USB_DEVICE, .instance_size = sizeof(DLinkState), .class_init = dlink_class_init },
 +};
 +DEFINE_TYPES(dlink_types)
-diff -ruN a/hw/usb/dev-hub.c b/hw/usb/dev-hub.c
---- a/hw/usb/dev-hub.c
-+++ b/hw/usb/dev-hub.c
+--- a/hw/usb/dev-hub.c	2026-11-30 19:05:45.000000000 +0100
++++ b/hw/usb/dev-hub.c	2026-12-30 14:57:49.434179963 +0100
 @@ -140,6 +140,36 @@
      },
  };
@@ -942,9 +1213,8 @@ diff -ruN a/hw/usb/dev-hub.c b/hw/usb/dev-hub.c
          usb_port_location(&port->port, dev->port, i+1);
      }
      usb_hub_handle_reset(dev);
-diff -ruN a/hw/usb/hcd-dwc2.c b/hw/usb/hcd-dwc2.c
---- a/hw/usb/hcd-dwc2.c
-+++ b/hw/usb/hcd-dwc2.c
+--- a/hw/usb/hcd-dwc2.c	2026-11-30 19:05:45.000000000 +0100
++++ b/hw/usb/hcd-dwc2.c	2026-12-30 14:57:49.435512120 +0100
 @@ -220,6 +220,122 @@
      "Out", "In"
  };
@@ -1093,9 +1363,8 @@ diff -ruN a/hw/usb/hcd-dwc2.c b/hw/usb/hcd-dwc2.c
          return;
      }
  
-diff -ruN a/hw/usb/Kconfig b/hw/usb/Kconfig
---- a/hw/usb/Kconfig
-+++ b/hw/usb/Kconfig
+--- a/hw/usb/Kconfig	2026-11-30 19:05:45.000000000 +0100
++++ b/hw/usb/Kconfig	2026-12-30 14:57:49.437278548 +0100
 @@ -146,3 +146,7 @@
  config USB_CHIPIDEA
      bool
@@ -1104,9 +1373,8 @@ diff -ruN a/hw/usb/Kconfig b/hw/usb/Kconfig
 +config USB_DISPLAYLINK
 +    bool
 +    depends on USB
-diff -ruN a/hw/usb/meson.build b/hw/usb/meson.build
---- a/hw/usb/meson.build
-+++ b/hw/usb/meson.build
+--- a/hw/usb/meson.build	2026-11-30 19:05:45.000000000 +0100
++++ b/hw/usb/meson.build	2026-12-30 14:57:49.437597597 +0100
 @@ -37,6 +37,7 @@
  system_ss.add(when: 'CONFIG_USB_HUB', if_true: files('dev-hub.c'))
  system_ss.add(when: 'CONFIG_USB_HID', if_true: files('dev-hid.c'))

@@ -1,46 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * USB host for keyboards and mice on the VisionFive 2 Lite: the Cadence controller of the JH7110
- * with its xHCI registers, hubs, and hot plug. See docs/usb.md.
+ * USB host for keyboards and mice: controllers with xHCI registers, hubs, and hot plug. See docs/usb.md.
+ * The board switches the controller on: usb_power_on in kernel/<board>/usb_power.c.
  *
  * Nothing here waits, except usb_init: a chain of small state machines ("tasks") does one step
  * per usb_poll. Only one device is being set up at a time, as USB needs anyway.
  *
  * Written from the xHCI and USB specifications. The order of the xHCI start, the slot context for
  * devices behind hubs and the endpoint intervals follow U-Boot 2026.10, drivers/usb/host/xhci.c and
- * xhci-mem.c (GPL-2.0+; Copyright (C) 2008 Intel Corp., (C) 2013 Samsung Electronics Co.Ltd);
- * the USB 2.0 PHY follows drivers/phy/starfive/phy-jh7110-usb2.c (GPL-2.0+; Copyright (C) 2024
- * StarFive Technology Co., Ltd.).
+ * xhci-mem.c (GPL-2.0+; Copyright (C) 2008 Intel Corp., (C) 2013 Samsung Electronics Co.Ltd).
  */
 #include "usb.h"
-#include "jh7110.h"
-
-#ifdef USB_HOST_TEST
-uint32_t rd(uint64_t addr);
-void wr(uint64_t addr, uint32_t v);
-uint64_t now(void);
-#define mb() __sync_synchronize()
-#else
-static uint32_t rd(uint64_t addr) { return *(volatile uint32_t *)addr; }
-static void wr(uint64_t addr, uint32_t v) { *(volatile uint32_t *)addr = v; }
-static uint64_t now(void) { return csr_read(time); }
-#define mb() asm volatile("fence iorw, iorw" ::: "memory")
-#endif
-
-#ifdef USB_DEBUG
-#define debug(...) kprintf("USB: " __VA_ARGS__)
-#else
-#define debug(...) do { if (0) kprintf(__VA_ARGS__); } while (0)
-#endif
-
-#define SYSCRG_125M 0x1302017cul
-#define SYS_SYSCON 0x13030000ul
-#define SYS_PINS 0x13040000ul
-#define STGCRG 0x10230000ul
-#define STG_SYSCON 0x10240000ul
-#define USB2_PHY 0x10200000ul
-#define WRAPPER 0x10100000ul
-#define XHCI 0x10110000ul
+#include "xhci.h"
 
 enum { MAX_SLOTS = 16, MAX_EP = 4, RING = 32, READS = 16, EVENTS = 256, MAX_SCRATCH = 32, REPORT = 64 };
 enum { FULL = 1, LOW = 2, HIGH = 3 };
@@ -81,7 +52,7 @@ static struct dev {
 	struct ports ports;			/* of a hub */
 } devs[MAX_SLOTS + 1];
 
-/* Memory that the controller reads and writes. It is coherent: no flushing. */
+/* Memory that the controller reads and writes. dma_flush: for boards where it does not look in the cache */
 static struct trb rings[MAX_SLOTS + 1][MAX_EP + 1][RING] __attribute__((aligned(RING * 16)));
 static struct trb cmd_trbs[RING] __attribute__((aligned(RING * 16)));
 static struct trb events[EVENTS] __attribute__((aligned(EVENTS * 16)));
@@ -94,28 +65,13 @@ static volatile uint64_t slots[MAX_SLOTS + 1] __attribute__((aligned(256)));
 static uint64_t event_table[2] __attribute__((aligned(64)));
 static uint8_t buf[512] __attribute__((aligned(512)));		/* data of control transfers */
 
-static uint64_t op, irq_set, doorbells;		/* register blocks */
+static uint64_t xhci, op, irq_set, doorbells;	/* register blocks */
 static int running, busy, masked, handled, idle, root_ports, ctx_size, want_leds;
 static unsigned int event_next, event_cycle;
 static struct ring cmd_ring;
 static struct ports root;
 
-static int passed(uint64_t since, unsigned int ms) { return now() - since >= (uint64_t)ms * TIMER_MS; }
-static void change(uint64_t addr, uint32_t clear, uint32_t set) { wr(addr, (rd(addr) & ~clear) | set); }
 static void wr64(uint64_t addr, uint64_t v) { wr(addr, v), wr(addr + 4, v >> 32); }
-
-/* wait in usb_init; returns 0 if ok */
-static int expect(uint64_t addr, uint32_t mask, uint32_t value, unsigned int ms, const char *what)
-{
-	uint32_t v;
-
-	for (uint64_t t = now(); ((v = rd(addr)) & mask) != value;)
-		if (passed(t, ms)) {
-			kprintf("USB: %s failed (%lx = %x)\n", what, addr, v);
-			return -1;
-		}
-	return 0;
-}
 
 static void failure(const char *why)
 {
@@ -135,6 +91,7 @@ static void failure(const char *why)
 static void ring_init(struct ring *r, struct trb *t)
 {
 	memset((void *)t, 0, RING * sizeof(*t));
+	dma_flush((void *)t, RING * sizeof(*t));
 	*r = (struct ring){ t, 0, 1 };
 }
 
@@ -148,6 +105,7 @@ static uint64_t ring_add(struct ring *r, uint64_t data, uint32_t w2, uint32_t w3
 	t->w[2] = w2;
 	mb();
 	t->w[3] = w3 | (hold ? !r->cycle : r->cycle);
+	dma_flush((void *)t, sizeof(*t));
 	if (++r->next == RING - 1) {			/* the last entry goes back to the start */
 		struct trb *l = &r->t[r->next];
 
@@ -156,6 +114,7 @@ static uint64_t ring_add(struct ring *r, uint64_t data, uint32_t w2, uint32_t w3
 		l->w[2] = 0;
 		mb();
 		l->w[3] = LINK << 10 | 2 | r->cycle;	/* 2: from here the cycle bit is inverted */
+		dma_flush((void *)l, sizeof(*l));
 		r->next = 0;
 		r->cycle ^= 1;
 	}
@@ -203,6 +162,8 @@ static void command(int type, int slot, int dci, uint64_t data)
 	cmd.busy = 1;
 	cmd.stopped = 0;
 	cmd.start = now();
+	if (data == (uint64_t)input)
+		dma_flush(input, sizeof(input));
 	cmd.trb = ring_add(&cmd_ring, data, 0, type << 10 | dci << 16 | (uint32_t)slot << 24, 0);
 	doorbell(0, 0);
 }
@@ -242,6 +203,7 @@ static void control(struct dev *d, int type, int request, int value, int index, 
 	ctl.left = 0;
 	ctl.data = 0;
 	ctl.start = now();
+	dma_flush(buf, sizeof(buf));
 	ring_add(r, (uint64_t)len << 48 | (uint64_t)index << 32 | (uint32_t)value << 16 | request << 8 | type, 8,
 		 SETUP << 10 | TRB_IMMEDIATE | (len ? in ? 3u << 16 : 2u << 16 : 0), 1);
 	if (len)
@@ -249,6 +211,7 @@ static void control(struct dev *d, int type, int request, int value, int index, 
 	ring_add(r, 0, 0, STATUS << 10 | TRB_IOC | (len && in ? 0 : TRB_IN), 0);
 	mb();
 	first->w[3] ^= 1;				/* now it may see the first one */
+	dma_flush((void *)first, sizeof(*first));
 	doorbell(d - devs, 1);
 }
 
@@ -261,6 +224,7 @@ static int control_task(void)
 		ctl.busy = 0;
 		ctl.code = TIMEOUT;
 	}
+	dma_flush(buf, sizeof(buf));
 	ctl.len -= ctl.left;
 	if (ctl.code != OK) {
 		debug("control transfer to device %d: error %u\n", (int)(ctl.d - devs), ctl.code);
@@ -465,6 +429,7 @@ static int clean_up(void)
 				COMMAND(STOP_EP, d - devs, d->ep[e].dci, 0);
 		COMMAND(DISABLE_SLOT, d - devs, 0, 0);
 		slots[d - devs] = 0;
+		dma_flush((void *)slots, sizeof(slots));
 		d->used = 0;
 	}
 	TASK_END;
@@ -495,6 +460,8 @@ static void fill_dev(struct dev *d)
 	ring_init(&d->ring0, rings[d - devs][0]);
 	memset(contexts[d - devs], 0, sizeof(contexts[0]));
 	slots[d - devs] = (uint64_t)contexts[d - devs];
+	dma_flush(contexts[d - devs], sizeof(contexts[0]));
+	dma_flush((void *)slots, sizeof(slots));
 }
 
 static int set_up(void)
@@ -765,6 +732,7 @@ static void transfer_event(uint64_t trb, uint32_t w2, uint32_t w3)
 		uint8_t *report = reports[slot][i][n];
 
 		mb();
+		dma_flush(report, REPORT);
 		e->errors = 0;
 		if (e->kind == KIND_HUB) {
 			for (int b = 0; b < len && b < 4; b++)
@@ -786,6 +754,7 @@ static int handle_events(int from_interrupt)
 
 	for (n = 0; n < EVENTS; n++) {
 		struct trb *t = &events[event_next];
+		dma_flush((void *)t, sizeof(*t));
 		uint32_t w3 = t->w[3];
 
 		if ((w3 & 1) != event_cycle)
@@ -876,66 +845,22 @@ int usb_interrupt(void)
 
 /* ---- start ---- */
 
-static int controller_on(void)
-{
-	uint64_t otg;
-	int i;
-	static const uint8_t clocks[] = { 0x10, 0x14, 0x04, 0x0c, 0x08, 0x18 };
-
-	debug("pins, clocks (125 MHz divider %x)\n", rd(SYSCRG_125M));
-	/* GPIO62 low: the wires go to the hub, not to the USB-C plug. GPIO26 high: 5 V on. */
-	change(SYS_PINS + 0x7c, 0x7f << 16, 0);
-	change(SYS_PINS + 0x3c, 0x3f << 16, 0);
-	change(SYS_PINS + 0x58, 0x7f << 16, 1 << 16);
-	change(SYS_PINS + 0x18, 0x3f << 16, 0);
-	change(STG_SYSCON + 4, 0xff << 16, 0xda << 16);		/* host, PLL on */
-	for (i = 0; i < (int)sizeof(clocks); i++)
-		change(STGCRG + clocks[i], 0, 1u << 31);
-	change(STGCRG + 0x74, 0, 0x780);			/* U-Boot has done this already */
-	for (uint64_t t = now(); !passed(t, 1);)
-		;
-	change(STGCRG + 0x74, 0x780, 0);
-	if (expect(STGCRG + 0x78, 0x780, 0x780, 10, "reset"))
-		return -1;
-	debug("PHY\n");
-	change(USB2_PHY, 0, 1 << 1);
-	change(USB2_PHY + 4, 0, 1 << 4);			/* keep-alive for low speed devices */
-#ifdef USB3_PHY
-	/* what U-Boot does; only needed when the controller does not start without it */
-	wr(0x10210028, 0x91);
-	wr(0x10210080, 0x0c);
-	change(STG_SYSCON + 0x148, 3 << 20, 1 << 20);
-	change(STG_SYSCON + 0x1f4, 3 << 2, 1 << 4);
-	change(0x1021007c, 0, 1 << 4);
-	change(SYS_SYSCON + 0x18, 1 << 17, 0);
-#else
-	change(SYS_SYSCON + 0x18, 0, 1 << 17);			/* USB 2.0 only */
-#endif
-	debug("wrapper\n");
-	otg = rd(WRAPPER) ? WRAPPER + 0x10 : WRAPPER;		/* two versions of the registers */
-	wr(WRAPPER + 0x40, 1);
-	if (expect(otg + 4, 1 << 11 | 7 << 12, 2 << 12, 100, "host mode"))
-		return -1;
-	wr(otg, 0x0a);						/* give the bus to the host */
-	return expect(otg + 4, 1 << 26, 1 << 26, 100, "xHCI start");
-}
-
 static int xhci_on(void)
 {
 	uint32_t cap, sizes, params;
 	int i, scratchpads;
 
 	debug("xHCI\n");
-	cap = rd(XHCI);
-	op = XHCI + (cap & 0xff);
-	root_ports = rd(XHCI + 4) >> 24;
-	sizes = rd(XHCI + 8);
-	params = rd(XHCI + 0x10);
-	doorbells = XHCI + (rd(XHCI + 0x14) & ~3u);
-	irq_set = XHCI + (rd(XHCI + 0x18) & ~31u) + 0x20;
+	cap = rd(xhci);
+	op = xhci + (cap & 0xff);
+	root_ports = rd(xhci + 4) >> 24;
+	sizes = rd(xhci + 8);
+	params = rd(xhci + 0x10);
+	doorbells = xhci + (rd(xhci + 0x14) & ~3u);
+	irq_set = xhci + (rd(xhci + 0x18) & ~31u) + 0x20;
 	ctx_size = params & 4 ? 64 : 32;
 	scratchpads = (sizes >> 21 & 31) << 5 | sizes >> 27;
-	debug("cap %x %x %x %x, %d byte contexts, %d scratchpads\n", cap, rd(XHCI + 4), sizes, params, ctx_size,
+	debug("cap %x %x %x %x, %d byte contexts, %d scratchpads\n", cap, rd(xhci + 4), sizes, params, ctx_size,
 	      scratchpads);
 	if (cap >> 16 < 0x90 || cap >> 16 > 0x200 || root_ports < 1 || scratchpads > MAX_SCRATCH ||
 	    (!(params & 1) && (uint64_t)devs >> 32)) {
@@ -955,7 +880,7 @@ static int xhci_on(void)
 		kprintf("USB: no 4 KB pages\n");
 		return -1;
 	}
-	i = rd(XHCI + 4) & 0xff;
+	i = rd(xhci + 4) & 0xff;
 	wr(op + 0x38, i < MAX_SLOTS ? i : MAX_SLOTS);
 	for (i = 0; i < scratchpads; i++)
 		scratch_list[i] = (uint64_t)scratch[i];
@@ -965,6 +890,13 @@ static int xhci_on(void)
 	event_cycle = 1;
 	event_table[0] = (uint64_t)events;
 	event_table[1] = EVENTS;
+	memset(events, 0, sizeof(events));
+	dma_flush(events, sizeof(events));
+	dma_flush(event_table, sizeof(event_table));
+	dma_flush(reports, sizeof(reports));
+	dma_flush(scratch, sizeof(scratch));
+	dma_flush(scratch_list, sizeof(scratch_list));
+	dma_flush((void *)slots, sizeof(slots));
 	mb();
 	wr64(op + 0x30, (uint64_t)slots);
 	wr64(op + 0x18, ring_position(&cmd_ring));
@@ -991,7 +923,8 @@ void usb_init(void)
 	uint32_t version;
 	int n = 0;
 
-	if (controller_on() || xhci_on())
+	xhci = usb_power_on();
+	if (!xhci || xhci_on())
 		return;
 	running = 1;
 	begin = last = now();
@@ -1003,7 +936,7 @@ void usb_init(void)
 	if (!running)
 		return;
 	irq_enable(USB_IRQ);
-	version = rd(XHCI) >> 16;
+	version = rd(xhci) >> 16;
 	kprintf("USB: xHCI %x.%02x", version >> 8, version & 0xff);
 	for (int i = 1; i <= MAX_SLOTS; i++)
 		for (int e = 0; devs[i].used && !devs[i].gone && e < MAX_EP; e++) {

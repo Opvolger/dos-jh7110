@@ -4,6 +4,7 @@
 DHCP.EXE, PING.EXE, HTGET.EXE     net/*.c
 lwIP (TCP/IP, a library in each program)   net/lwip (submodule, not changed), net/port/
         | INT 60h: whole Ethernet frames
+kernel/net.c            INT 60h, for all boards
 kernel/jh7110/net.c     Ethernet controller 0 and its PHY
 ```
 
@@ -52,7 +53,7 @@ protection between programs: we fixed errors that we found, but there are certai
 - No interrupts: 128 receive buffers, that programs empty with INT 60h. If they are full, frames are lost. The driver
   does not ask the other side to wait, because without a running program that would block the switch.
 
-The Milk-V Duo S has an older controller with its own driver, `kernel/sg2000/net.c`; see `docs/milkv-duo-s.md`.
+The Milk-V Duo S has an older controller with its own driver, `kernel/sg2000/net.c`; see `docs/milkv-duo-s.md`. The Milk-V Jupiter has another kind: `kernel/k1/net.c`.
 
 ## INT 60h
 
