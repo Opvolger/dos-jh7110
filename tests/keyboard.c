@@ -5,12 +5,13 @@
 #include <string.h>
 #include <stdlib.h>
 struct frame{uint64_t a0,a1,a2,a3,a4,a5,a6;};
-static uint64_t now; 
+static uint64_t now;
+#define TIMER_MS 4000
 #define csr_read(r) (now+=100)
 #define csr_set(a,b)
 #define csr_clear(a,b)
 static int ser=-1; int uart_get(void){int c=ser;ser=-1;return c;}
-void screen_update(int n){} void screen_idle(void){} void mouse_reset(void){} void restart(void){puts("RESTART");}
+void sound_stop(void){} void screen_update(int n){} void screen_idle(void){} void mouse_reset(void){} void restart(void){puts("RESTART");}
 #include "kb.inc"
 static int bad;
 static void k(int s,int ext,int mod,int modext,int want){

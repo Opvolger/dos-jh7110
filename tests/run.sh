@@ -4,8 +4,9 @@
 set -e
 cd "$(dirname "$0")/.."
 O=build/tests; mkdir -p $O
-sed '/^#include/d' kernel/keyboard.c > $O/kb.inc
-gcc -std=gnu11 -w -I$O tests/keyboard.c -o $O/keyboard && $O/keyboard
+sed '/^#include/d; s/asm volatile("wfi")/(void)0/' kernel/keyboard.c > $O/kb.inc
+gcc -std=gnu11 -w -I$O tests/keyboard.c -o $O/keyboard
+$O/keyboard
 F="-std=gnu11 -g -O1 -Wall -Wextra -fsanitize=undefined -fsanitize-trap=undefined"
 for f in jh7110/usb hid; do
 	gcc $F -fno-builtin -DUSB_HOST_TEST -Ikernel -Ikernel/jh7110 -Ifreedos/kernel/kernel/riscv -c kernel/$f.c -o $O/${f##*/}.o
