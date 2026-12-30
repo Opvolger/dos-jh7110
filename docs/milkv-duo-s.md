@@ -1,8 +1,90 @@
 # Milk-V Duo S
 
-Status (2026-12-30): written and tested **in QEMU only**, with our own model of the board (`tests/qemu/`). Nothing of
-this has run on a real Duo S yet. The model follows our own reading of the sources, so it cannot show where that
-reading is wrong. *What can go wrong* below lists the places to look first.
+Status (2026-12-30): **works on the board.** DOS starts from the SD card, with the picture on a USB DisplayLink adapter, a USB
+keyboard and mouse, and the SD card as drive C:. Doom, Quake and Quake II were played on it. No sound and no network yet.
+
+## Do it yourself
+
+### What you need
+
+| Part | Tried with |
+| --- | --- |
+| Milk-V Duo S, 512 MB | the version without eMMC. The switch on the board in the position **RISC-V**, not ARM |
+| Micro SD card, 2 GB or more | 64 GB; everything on it is erased |
+| DisplayLink adapter for **USB 2.0** | USB to VGA, `17e9:037b`. Adapters for USB 3 do not work; see *The screen* |
+| USB hub, keyboard, mouse | a hub without its own power supply was enough here |
+| 5 V supply on the USB-C plug | **not the PC**, if you want to switch the board off by its power |
+| USB serial adapter, **3.3 V** | needed for the first start and to find problems |
+
+Serial cable, on header J3 (115200 baud). Do not connect the 3.3 V or 5 V wire:
+
+| Duo S | Adapter |
+| --- | --- |
+| pin 6, ground | GND |
+| pin 8, transmit | RX |
+| pin 10, receive | TX |
+
+### 1. Make the card
+
+Build DOS (see *Get the source and build it* in the README; the branch is `dos-riscv`), then:
+
+```bash
+make -j8 BOARD=sg2000
+```
+
+Get `milkv-duos-musl-riscv64-sd_v2.0.2.img.zip` from
+[github.com/milkv-duo/duo-buildroot-sdk-v2/releases](https://github.com/milkv-duo/duo-buildroot-sdk-v2/releases) and unpack it. It has
+the first start code and U-Boot. This adds DOS and a partition of 1 GB for drive C: (a last number gives another size in MB):
+
+```bash
+board-tools/mksd.sh milkv-duos-musl-riscv64-sd_v2.0.2.img build/duos-dos.img
+```
+
+Find the card with `lsblk`, look twice, and write it. **This erases the card**; `/dev/sdX` is an example:
+
+```bash
+sudo dd if=build/duos-dos.img of=/dev/sdX bs=4M oflag=direct conv=fsync status=progress
+```
+
+Without `oflag=direct` nothing seems to happen for minutes: the PC takes it all in its memory first. If the card reader
+disappears while writing, unplug it, look again with `lsblk` (the name can change) and check that `/dev/sdX` is a disk
+(`ls -l` begins with `b`); else `dd` makes a file with that name.
+
+### 2. Start
+
+Card in the board, everything connected, power on. The image starts DOS by itself **[A: the same file was started by hand from
+U-Boot, not yet by itself]**. By hand, see *Starting DOS*. The serial port shows:
+
+```text
+DOS for RISC-V (SG2000), built ...
+Milk-V DuoS, hart 0, SBI 0.3
+Memory: 510 MB, for DOS: 307 MB
+RAM disk A: 1440 KB
+USB: DWC2 4.20a, DisplayLink 17e9:037b, mouse 0000:3825, keyboard 03f0:0024
+SD card: 4 wires, 46875 kHz
+C: is SD card partition 4, 1048576 KB
+```
+
+**The picture is too high or too low?** With VGA the screen must guess where the picture begins. Press its **AUTO** button
+while something bright fills the picture, such as a game.
+
+### 3. Games
+
+Put the card in the PC and copy to the partition `DOS`: `\DOOM` with `DOOM.EXE` and `DOOM.WAD`, `\QUAKE` with `QUAKE.EXE` and
+`ID1\PAK0.PAK`, `PAK1.PAK`, `\QUAKE2` with `QUAKE2.EXE` and `BASEQ2\PAK0.PAK` and so on. The programs are in `build/games/` after
+`make games`; the data are yours, from the games that you own.
+
+### Linux again
+
+The start file of Milk-V is still on the first partition as `linux.sd`. In U-Boot:
+
+```text
+load mmc 0:1 0x81800000 linux.sd
+setenv bootargs root=/dev/mmcblk0p3 rootwait rw console=ttyS0,115200
+bootm 0x81800000#config-sg2000_milkv_duos_musl_riscv64_sd
+```
+
+Or copy it over `boot.sd`. **[A: these commands were not tried]**
 
 Labels: **[S]** read in the sources of Milk-V, U-Boot or Linux; **[A]** assumed, look at it on the board.
 
@@ -33,8 +115,8 @@ those of T-Head: *clean* before a device reads memory, *flush* around writing. D
 The USB-A plug and the USB-C plug share one controller. `board_on()` in `dwc2.c` does what `usb-host.sh` of Milk-V
 does: GPIOA30 = 1 (use the USB-A plug), wait, GPIOB5 = 1 (5 V on). **The USB-C plug can then only be used for power.**
 
-One USB-A plug and three devices: use a **hub with its own power supply**, with the DisplayLink adapter, the keyboard
-and the mouse in it. The adapter alone may take 500 mA.
+One USB-A plug and three devices: use a hub. One without its own power supply worked here, also in Quake II; the adapter may take
+500 mA, so if the screen disappears or the board restarts, try a hub with its own supply.
 
 The controller has "host channels". Three are used: control transfers, reports of keyboard and mouse, and the
 picture. A slow keyboard behind a fast hub needs "split transactions"; the driver does both halves itself. Plugging in
@@ -54,7 +136,7 @@ before, and sends the pixels that changed, compressed. The limit is the cable: a
 | 640x480 | 0.6 MB | 18 ms |
 | 1024x768 | 1.6 MB | 45 ms |
 
-So Doom should be fine, and large sizes of Quake slow. The adapter does not tell when it shows a picture, so
+Measured on the board: `vidtest g` (320x200, enlarged, each picture different) 17.5 ms for each picture. The adapter does not tell when it shows a picture, so
 "vertical blank" is a clock of 60 Hz. The sizes are the same as on the VisionFive: 640x480 to 1280x1024, as far as the
 adapter allows.
 
@@ -73,7 +155,7 @@ sudo mkfs.fat -F 32 -n DOS /dev/sdXn             # the NEW partition; this erase
 
 Games: copy `DOOM.EXE` and the WAD file to a directory there on the PC, for example `DOOM`.
 
-The driver copies the data with the CPU (no DMA), at 25 or 50 MHz over 4 wires: 10 to 20 MB/s **[A]**.
+The driver copies the data with the CPU (no DMA), at 47 MHz over 4 wires. Measured: 17 to 19 MB/s read, 10 MB/s write.
 
 ## Starting DOS
 
@@ -104,19 +186,19 @@ If `${fdtcontroladdr}` is empty or `booti` does not like it, use the device tree
 **[S: notes of the user]**: `load mmc 0:1 0x9fe00000 sg2000_milkv_duos_musl_riscv64_sd.dtb`, load `DISK.IMG` *after* it
 (because of `${filesize}`), and end the last line with `0x9fe00000`.
 
-When this works, `setenv bootcmd '...'` with the same commands and `saveenv` makes DOS start by itself.
+**By itself:** U-Boot starts the file `boot.sd` on the first partition. `make BOARD=sg2000 sdfiles BOOT_SD=linux.sd` makes one with DOS from
+the original of Milk-V (for its device tree); `mksd.sh` does this too.
 
-## First time on the board
+## What was found on the board
 
-1. `python3 -I board-tools/uboot.py 'version' 'help' 'printenv' 'mmc part' 'bdinfo'` with `BOARD=sg2000`: are the prompt, `booti`,
-   `dhcp`, `tftpboot`, `loady` and `fdtcontroladdr` there? If not, change `board-tools/boards.py`.
-2. `make BOARD=sg2000 run` with **nothing in the USB plug**: DOS on the serial port.
-3. `make BOARD=sg2000 test`: files, programs, traps and the reset.
-4. A keyboard alone, then the hub, then the DisplayLink adapter. The kernel prints what it finds:
-   `USB: DWC2 ..., DisplayLink 17e9:...., keyboard ...`.
-5. `vidtest`, then `vidtest g` for the speed.
-6. A card with a `DOS` partition, `make BOARD=sg2000 testdisk`.
-7. Doom.
+- **The version register of the USB controller cannot be read during its reset.** `USB: reset failed (10 = a0000001)`: the driver
+  read the version then, thought that the chip was older, and waited for a bit that never clears. It reads it before now.
+- Right as assumed: SD clock 375 MHz, interrupts 30 (USB) and 44 (serial), the pins that switch USB-A on (all compared with
+  Linux on the same board), the cache instructions, the reset, split transactions for keyboard and mouse behind the hub.
+- U-Boot has its settings `nowhere`: `saveenv` does nothing useful. So the start is changed with the file `boot.sd`.
+- U-Boot can write to the card (`fatwrite`), so a new file can also come over the serial cable (`loady`).
+- With no card, the board shows up on a PC as `3346:1000 CVITEK USB Com Port`, again and again every 9 seconds.
+- Quake stopped without a sound card (a mistake in the original); repaired.
 
 For more text from the USB driver: `make -s BOARD=sg2000 K=build/dbg CC="riscv64-linux-gnu-gcc -DUSB_DEBUG" build/dbg/kernel.img`.
 

@@ -8,11 +8,11 @@ Support for more boards is being made on the branch `dos-riscv`:
 | Board | `make BOARD=` | State |
 | --- | --- | --- |
 | StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | works; the split into boards has not run on it yet |
-| Milk-V Duo S (SG2000) | `sg2000` | screen over USB (DisplayLink), keyboard, mouse, SD card. **Only tested in QEMU**; `docs/milkv-duo-s.md` |
+| Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card. No sound or network yet. [Do it yourself](docs/milkv-duo-s.md) |
 | Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
-**Want to try it? See [Try it yourself](#try-it-yourself).** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
+**Want to try it? See [Try it yourself](#try-it-yourself)** (VisionFive 2 Lite) or [docs/milkv-duo-s.md](docs/milkv-duo-s.md) (Milk-V Duo S)**.** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
 and the diary of the project. Most of the work was done by Claude Code, with the owner of the board.
 
 > **For a new Claude Code session:** read this whole file first. Check **Current status** and the
@@ -47,11 +47,14 @@ directory with its drivers.
 | Step 10: Quake II | ✅ | with sound and films, 320x240 to 1280x1024; `-timedemo demo1`: 48 pictures/s at 640x480, 23 at 1024x768. No music yet |
 | Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board joins a server on a PC (59 pictures/s, ping 16 ms); Quake and Quake II on the board are the server for a player on a PC. Doom: not yet |
 | Step 12: system information, like `neofetch` | ⬜ | not started; shows the RISC-V CPU and the board |
-| Step 13: several boards, Milk-V Duo S | 🔶 | prepared without the board: all tests pass in QEMU with our own model of it. Next: *First evening with the boards* |
+| Step 13: several boards, Milk-V Duo S | 🔶 | the Duo S starts DOS from its SD card; Doom, Quake and Quake II played by the user on a DisplayLink screen (2026-12-30). SD card 17-19 MB/s read, 10 MB/s write. The VisionFive has not run the split kernel yet. Next: that, start without a serial cable, sound |
 | Step 14: Milk-V Jupiter | 🔶 | `make test` passes in QEMU; only serial port and RAM disk |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
+
+This is for the VisionFive 2 Lite. For the **Milk-V Duo S** see [docs/milkv-duo-s.md](docs/milkv-duo-s.md): the parts, the card, the cable
+and the start are different; step 1 (get the source, build) is the same, with `BOARD=sg2000`.
 
 ### What you need
 
@@ -405,7 +408,8 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] A model of the Duo S for QEMU, `make testqemu`
    - [x] Drivers: USB host (DWC2) with hubs and hot plug, DisplayLink, SD card; tested on the model
    - [ ] VisionFive: `make test`, `testvideo`, `testsound`, `testnvme` with the split kernel
-   - [ ] Duo S: the steps of *First time on the board* in the document
+   - [x] Duo S on the board: start, SD card, USB, screen, keyboard, mouse, Doom, Quake, Quake II
+   - [ ] Duo S: start by itself with `boot.sd` (the file works when started by hand); `make BOARD=sg2000 test` on the board
    - [ ] Sound with a USB sound card (the user may have one)
    - [ ] Merge into `main`; then perhaps another name for the repository
 14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
@@ -417,12 +421,10 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
 
 1. **VisionFive** (cable and power plug as always): `make test`, then `make testvideo testsound testnvme`, then a game. Nothing should
    have changed. If something fails, `git switch main` is the old state. `make installdos` only after that.
-2. **Duo S:** needed are the serial cable, a card that starts U-Boot, a hub **with its own power supply**, the
-   DisplayLink adapter (`lsusb` on the PC first: `17e9:....`, USB 2.0) and a keyboard. Follow *First time on the board* in
-   `docs/milkv-duo-s.md`.
+2. **Duo S:** done on 2026-12-30, see the progress log.
 3. **Jupiter,** if there is time: `make BOARD=k1 run`.
 
-Assumptions made while the user was away: the Duo S has an SD card (not eMMC), is started in the RISC-V position of its switch, and is
+Assumptions made while the user was away, right for the Duo S: it has an SD card (not eMMC), is started in the RISC-V position of its switch, and is
 reached with the same serial adapter as the VisionFive (`SERIAL_PORT` chooses another one).
 
 ### Sources of the drivers
@@ -743,3 +745,10 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** `make testhost` said `ALL OK` while its keyboard test did not compile, already before this step: a failure
   before `&&` does not stop a script with `set -e`. Repaired; it passes.
 - **2026-12-30:** Step 14: a kernel for the Milk-V Jupiter with serial port and RAM disk passes `make test` on a small model.
+- **2026-12-30:** The Duo S on the real board, with the user. The kernel started at the first try (serial port, RAM, SD card, reset). USB
+  failed: the driver read the version of the controller during its reset, when it cannot be read. After that the hub, the DisplayLink
+  adapter (`17e9:037b`, USB to VGA), keyboard and mouse worked at once. `LIBTEST` and `NVMETEST` on C: 0 failures.
+- **2026-12-30:** The user played Doom, Quake and Quake II on the Duo S. Quake stopped at first: the original prints the rate of a sound
+  card that is not there; repaired in our fork. The picture was too high on a VGA screen: its AUTO button solved it.
+- **2026-12-30:** `board-tools/mksd.sh` makes an image for the SD card from the one of Milk-V, `board-tools/mkfit.py` a `boot.sd`
+  with DOS in it, so that U-Boot can start it without a serial cable.
