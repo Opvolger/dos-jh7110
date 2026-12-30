@@ -82,8 +82,8 @@ Fedora:
 
 ```bash
 sudo dnf install git make gcc gcc-riscv64-linux-gnu mtools dosfstools util-linux lrzsz picocom python3-pyserial
-git clone https://github.com/Opvolger/dos-jh7110.git
-cd dos-jh7110
+git clone https://github.com/Opvolger/dos-riscv.git
+cd dos-riscv
 git submodule update --init
 make -j8
 ```
@@ -281,7 +281,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Network: `DHCP`, `PING`, `HTGET`, and Quake II as a server
    - [x] The wheel of the mouse, tried by the user
    - [x] Merge into `main`
-   - [ ] Another name for the repository on GitHub, and push
+   - [x] Another name for the repository on GitHub: `dos-riscv`
 14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
    - [x] Kernel with serial port, timer and RAM disk; tested on a model
    - [ ] Start it on the board
@@ -651,4 +651,4 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The kernel for several boards runs on the VisionFive: `make test` and `make testnvme` pass on the board.
 - **2026-12-30:** The rest of the tests pass on the VisionFive too: `testvideo`, `testsound` and all 12 sizes of `testvesa`. The new version, with the repaired
   sound of Quake II, is on its NVMe disk and starts by itself. The speed of the games did not change by the split into boards.
-- **2026-12-30:** `dos-riscv` merged into `main`, only on this computer yet.
+- **2026-12-30:** `dos-riscv` merged into `main`. The GitHub repository is renamed from `dos-jh7110` to `dos-riscv`.
