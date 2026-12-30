@@ -75,7 +75,7 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 				scells = be32(p);
 			if (depth == 2 && node == MEMORY && eq(name, "reg") && len >= 4 * (acells + scells)) {
 				bi->mem_base = cell(p, 4 * acells);
-				bi->mem_size = cell(p + 4 * acells, 4 * scells);
+				bi->mem_size += cell(p + 4 * acells, 4 * scells);	/* there can be more of them */
 			}
 			if (depth == 2 && node == CHOSEN) {
 				if (eq(name, "bootargs"))

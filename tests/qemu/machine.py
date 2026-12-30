@@ -1,5 +1,5 @@
-"""The model of a board in QEMU, for board-tools/run.py. BOARD=virt works with every QEMU; BOARD=sg2000 needs
-the one of tests/qemu/build.sh. Keeps its files in build/qemu/, so only one at a time for each board."""
+"""The model of a board in QEMU, for board-tools/run.py. BOARD=virt works with every QEMU; BOARD=sg2000 and
+BOARD=k1 need the one of tests/qemu/build.sh. Keeps its files in build/qemu/, so only one at a time for each board."""
 import os, socket, struct, subprocess, sys, time
 import serial
 
@@ -30,6 +30,8 @@ def start(qemu, board, kernel, disk, args):
            '-serial', f'unix:{D}serial,server=on,wait=on', '-monitor', f'unix:{D}monitor,server=on,wait=off']
     if board == 'virt':
         cmd += ['-M', 'virt', '-m', '1024']
+    elif board == 'k1':
+        cmd += ['-M', 'jupiter']
     elif board == 'sg2000':
         if first: make_card()
         cmd += ['-M', 'duos', '-drive', f'if=sd,format=raw,file={D}card.img']

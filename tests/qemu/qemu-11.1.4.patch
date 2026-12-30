@@ -233,10 +233,210 @@ diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
 +    },
 +};
 +DEFINE_TYPES(duos_types)
+diff -ruN a/hw/riscv/jupiter.c b/hw/riscv/jupiter.c
+--- a/hw/riscv/jupiter.c
++++ b/hw/riscv/jupiter.c
+@@ -0,0 +1,196 @@
++/*
++ * A very small part of the Milk-V Jupiter (SpacemiT K1), enough to start DOS for RISC-V: eight cores,
++ * RAM from address 0 with a hole at 2 GB, UART0, PLIC and CLINT. The addresses are from Linux 7.3,
++ * arch/riscv/boot/dts/spacemit/k1.dtsi. The UART is a normal 16550, not the XScale kind of the K1.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "qemu/units.h"
++#include "qapi/error.h"
++#include "hw/core/boards.h"
++#include "hw/core/loader.h"
++#include "hw/core/qdev-properties.h"
++#include "hw/core/sysbus.h"
++#include "hw/char/serial-mm.h"
++#include "hw/intc/riscv_aclint.h"
++#include "hw/intc/sifive_plic.h"
++#include "hw/misc/sifive_test.h"
++#include "hw/riscv/boot.h"
++#include "hw/riscv/machines-qom.h"
++#include "hw/riscv/riscv_hart.h"
++#include "system/address-spaces.h"
++#include "system/device_tree.h"
++#include "system/system.h"
++
++#define TYPE_JUPITER_MACHINE MACHINE_TYPE_NAME("jupiter")
++OBJECT_DECLARE_SIMPLE_TYPE(JupiterState, JUPITER_MACHINE)
++
++#define KERNEL_ADDR 0x00200000      /* where booti puts it */
++#define INITRD_ADDR 0x21000000      /* as board-tools/boards.py */
++#define FDT_ADDR    0x76000000
++#define LOW_RAM     (2 * GiB)
++#define HIGH_RAM    0x100000000ull
++#define PLIC_BASE   0xe0000000
++#define CLINT_BASE  0xe4000000
++#define UART_BASE   0xd4017000
++#define ROM_BASE    0xffe00000
++#define TEST_BASE   0xffd00000      /* not in the K1: only so that OpenSBI can reset */
++#define TIMEBASE    24000000
++#define HARTS       8
++
++struct JupiterState {
++    MachineState parent;
++    RISCVHartArrayState cpu;
++    MemoryRegion rom, low, high;
++};
++
++static void add_memory(void *fdt, const char *name, uint64_t base, uint64_t size)
++{
++    qemu_fdt_add_subnode(fdt, name);
++    qemu_fdt_setprop_string(fdt, name, "device_type", "memory");
++    qemu_fdt_setprop_cells(fdt, name, "reg", base >> 32, base, size >> 32, size);
++}
++
++static void add_device(void *fdt, const char *name, const char *compatible, uint32_t base, uint32_t size)
++{
++    qemu_fdt_add_subnode(fdt, name);
++    qemu_fdt_setprop_string(fdt, name, "compatible", compatible);
++    qemu_fdt_setprop_cells(fdt, name, "reg", 0, base, 0, size);
++}
++
++static void create_fdt(MachineState *machine)
++{
++    JupiterState *s = JUPITER_MACHINE(machine);
++    void *fdt = machine->fdt = create_device_tree(&(int){ 0 });
++    uint32_t clint[HARTS * 4], plic[HARTS * 4];
++
++    qemu_fdt_setprop_string(fdt, "/", "model", "Milk-V Jupiter (QEMU)");
++    qemu_fdt_setprop_string(fdt, "/", "compatible", "milkv,jupiter");
++    qemu_fdt_setprop_cell(fdt, "/", "#address-cells", 2);
++    qemu_fdt_setprop_cell(fdt, "/", "#size-cells", 2);
++    qemu_fdt_add_subnode(fdt, "/cpus");
++    qemu_fdt_setprop_cell(fdt, "/cpus", "#address-cells", 1);
++    qemu_fdt_setprop_cell(fdt, "/cpus", "#size-cells", 0);
++    qemu_fdt_setprop_cell(fdt, "/cpus", "timebase-frequency", TIMEBASE);
++    for (int i = HARTS - 1; i >= 0; i--) {
++        g_autofree char *cpu = g_strdup_printf("/cpus/cpu@%d", i);
++        g_autofree char *intc = g_strdup_printf("/cpus/cpu@%d/interrupt-controller", i);
++
++        qemu_fdt_add_subnode(fdt, cpu);
++        riscv_isa_write_fdt(&s->cpu.harts[i], fdt, cpu);
++        qemu_fdt_setprop_string(fdt, cpu, "compatible", "riscv");
++        qemu_fdt_setprop_string(fdt, cpu, "mmu-type", "riscv,sv39");
++        qemu_fdt_setprop_string(fdt, cpu, "status", "okay");
++        qemu_fdt_setprop_string(fdt, cpu, "device_type", "cpu");
++        qemu_fdt_setprop_cell(fdt, cpu, "reg", i);
++        qemu_fdt_add_subnode(fdt, intc);
++        qemu_fdt_setprop_string(fdt, intc, "compatible", "riscv,cpu-intc");
++        qemu_fdt_setprop(fdt, intc, "interrupt-controller", NULL, 0);
++        qemu_fdt_setprop_cell(fdt, intc, "#interrupt-cells", 1);
++        qemu_fdt_setprop_cell(fdt, intc, "phandle", i + 1);
++        clint[4 * i] = clint[4 * i + 2] = plic[4 * i] = plic[4 * i + 2] = cpu_to_be32(i + 1);
++        clint[4 * i + 1] = cpu_to_be32(3), clint[4 * i + 3] = cpu_to_be32(7);
++        plic[4 * i + 1] = cpu_to_be32(11), plic[4 * i + 3] = cpu_to_be32(9);
++    }
++    add_memory(fdt, "/memory@100000000", HIGH_RAM, machine->ram_size - LOW_RAM);
++    add_memory(fdt, "/memory@0", 0, LOW_RAM);
++    qemu_fdt_add_subnode(fdt, "/soc");
++    qemu_fdt_setprop_string(fdt, "/soc", "compatible", "simple-bus");
++    qemu_fdt_setprop(fdt, "/soc", "ranges", NULL, 0);
++    qemu_fdt_setprop_cell(fdt, "/soc", "#address-cells", 2);
++    qemu_fdt_setprop_cell(fdt, "/soc", "#size-cells", 2);
++    add_device(fdt, "/soc/timer@e4000000", "sifive,clint0", CLINT_BASE, 0x10000);
++    qemu_fdt_setprop(fdt, "/soc/timer@e4000000", "interrupts-extended", clint, sizeof(clint));
++    add_device(fdt, "/soc/interrupt-controller@e0000000", "sifive,plic-1.0.0", PLIC_BASE, 0x4000000);
++    qemu_fdt_setprop(fdt, "/soc/interrupt-controller@e0000000", "interrupts-extended", plic, sizeof(plic));
++    qemu_fdt_setprop(fdt, "/soc/interrupt-controller@e0000000", "interrupt-controller", NULL, 0);
++    qemu_fdt_setprop_cell(fdt, "/soc/interrupt-controller@e0000000", "#interrupt-cells", 1);
++    qemu_fdt_setprop_cell(fdt, "/soc/interrupt-controller@e0000000", "riscv,ndev", 159);
++    add_device(fdt, "/soc/serial@d4017000", "intel,xscale-uart", UART_BASE, 0x100);
++    qemu_fdt_setprop_cell(fdt, "/soc/serial@d4017000", "clock-frequency", 14745600);
++    qemu_fdt_setprop_cell(fdt, "/soc/serial@d4017000", "reg-shift", 2);
++    qemu_fdt_setprop_cell(fdt, "/soc/serial@d4017000", "reg-io-width", 4);
++    add_device(fdt, "/soc/test@ffd00000", "syscon", TEST_BASE, 0x1000);
++    qemu_fdt_setprop_cell(fdt, "/soc/test@ffd00000", "phandle", 100);
++    qemu_fdt_add_subnode(fdt, "/reboot");
++    qemu_fdt_setprop_string(fdt, "/reboot", "compatible", "syscon-reboot");
++    qemu_fdt_setprop_cell(fdt, "/reboot", "regmap", 100);
++    qemu_fdt_setprop_cell(fdt, "/reboot", "offset", 0);
++    qemu_fdt_setprop_cell(fdt, "/reboot", "value", FINISHER_RESET);
++    qemu_fdt_add_subnode(fdt, "/chosen");
++    qemu_fdt_setprop_string(fdt, "/chosen", "stdout-path", "/soc/serial@d4017000");
++}
++
++static void jupiter_init(MachineState *machine)
++{
++    JupiterState *s = JUPITER_MACHINE(machine);
++    MemoryRegion *mem = get_system_memory();
++    char plic_config[] = "MS,MS,MS,MS,MS,MS,MS,MS";
++    RISCVBootInfo info = { 0 };
++    hwaddr fw = 0;
++    DeviceState *plic;
++
++    if (machine->ram_size <= LOW_RAM) {
++        error_setg(&error_fatal, "this machine needs more than 2 GB of RAM");
++    }
++    object_initialize_child(OBJECT(machine), "cpu", &s->cpu, TYPE_RISCV_HART_ARRAY);
++    qdev_prop_set_uint32(DEVICE(&s->cpu), "num-harts", HARTS);
++    qdev_prop_set_string(DEVICE(&s->cpu), "cpu-type", machine->cpu_type);
++    qdev_prop_set_uint64(DEVICE(&s->cpu), "resetvec", ROM_BASE);
++    sysbus_realize(SYS_BUS_DEVICE(&s->cpu), &error_fatal);
++
++    memory_region_init_alias(&s->low, OBJECT(machine), "jupiter.low", machine->ram, 0, LOW_RAM);
++    memory_region_add_subregion(mem, 0, &s->low);
++    memory_region_init_alias(&s->high, OBJECT(machine), "jupiter.high", machine->ram, LOW_RAM,
++                             machine->ram_size - LOW_RAM);
++    memory_region_add_subregion(mem, HIGH_RAM, &s->high);
++    memory_region_init_rom(&s->rom, NULL, "jupiter.rom", 0x10000, &error_fatal);
++    memory_region_add_subregion(mem, ROM_BASE, &s->rom);
++    plic = sifive_plic_create(PLIC_BASE, plic_config, HARTS, 0, 160, 7, 0, 0x1000, 0x2000, 0x80,
++                              0x200000, 0x1000, 0x4000000);
++    riscv_aclint_swi_create(CLINT_BASE, 0, HARTS, false);
++    riscv_aclint_mtimer_create(CLINT_BASE + 0x4000, RISCV_ACLINT_DEFAULT_MTIMER_SIZE, 0, HARTS,
++                               RISCV_ACLINT_DEFAULT_MTIMECMP, RISCV_ACLINT_DEFAULT_MTIME, TIMEBASE, true);
++    serial_mm_init(mem, UART_BASE, 2, qdev_get_gpio_in(plic, 42), 399193, serial_hd(0), DEVICE_LITTLE_ENDIAN);
++
++    sifive_test_create(TEST_BASE);
++
++    create_fdt(machine);
++    riscv_boot_info_init(&info, &s->cpu);
++    riscv_find_and_load_firmware(machine, &info, riscv_default_firmware_name(&s->cpu), &fw, NULL);
++    if (machine->kernel_filename) {
++        riscv_load_kernel(machine, &info, KERNEL_ADDR, false, NULL);
++        if (machine->initrd_filename) {
++            ssize_t n = load_image_targphys(machine->initrd_filename, INITRD_ADDR, 1 * GiB, &error_fatal);
++
++            qemu_fdt_setprop_cell(machine->fdt, "/chosen", "linux,initrd-start", INITRD_ADDR);
++            qemu_fdt_setprop_cell(machine->fdt, "/chosen", "linux,initrd-end", INITRD_ADDR + n);
++        }
++    }
++    riscv_load_fdt(FDT_ADDR, machine->fdt);
++    riscv_setup_rom_reset_vec(machine, &s->cpu, 0, ROM_BASE, 0x10000, KERNEL_ADDR, FDT_ADDR);
++}
++
++static void jupiter_class_init(ObjectClass *oc, const void *data)
++{
++    MachineClass *mc = MACHINE_CLASS(oc);
++
++    mc->desc = "Milk-V Jupiter (SpacemiT K1), only the start";
++    mc->init = jupiter_init;
++    mc->default_cpu_type = TYPE_RISCV_CPU_BASE64;
++    mc->default_ram_id = "jupiter.ram";
++    mc->default_ram_size = 4 * GiB;
++    mc->max_cpus = mc->min_cpus = mc->default_cpus = HARTS;
++}
++
++static const TypeInfo jupiter_types[] = {
++    {
++        .name = TYPE_JUPITER_MACHINE,
++        .parent = TYPE_MACHINE,
++        .class_init = jupiter_class_init,
++        .instance_size = sizeof(JupiterState),
++        .interfaces = riscv64_machine_interfaces,
++    },
++};
++DEFINE_TYPES(jupiter_types)
 diff -ruN a/hw/riscv/Kconfig b/hw/riscv/Kconfig
 --- a/hw/riscv/Kconfig
 +++ b/hw/riscv/Kconfig
-@@ -162,3 +162,16 @@
+@@ -162,3 +162,17 @@
      select SERIAL_MM
      select UNIMP
      select K230_WDT
@@ -248,6 +448,7 @@ diff -ruN a/hw/riscv/Kconfig b/hw/riscv/Kconfig
 +    select RISCV_ACLINT
 +    select SIFIVE_PLIC
 +    select SERIAL_MM
++    select SIFIVE_TEST
 +    select UNIMP
 +    select SDHCI
 +    select SD
@@ -260,7 +461,7 @@ diff -ruN a/hw/riscv/meson.build b/hw/riscv/meson.build
  riscv_ss.add(when: 'CONFIG_RISCV_MIPS_CPS', if_true: files('cps.c'))
  riscv_ss.add(when: 'CONFIG_MIPS_BOSTON_AIA', if_true: files('boston-aia.c'))
  riscv_ss.add(when: 'CONFIG_K230', if_true: files('k230.c'))
-+riscv_ss.add(when: 'CONFIG_DUOS', if_true: files('duos.c'))
++riscv_ss.add(when: 'CONFIG_DUOS', if_true: files('duos.c', 'jupiter.c'))
  
  hw_arch += {'riscv': riscv_ss}
 diff -ruN a/hw/usb/dev-displaylink.c b/hw/usb/dev-displaylink.c

@@ -227,9 +227,10 @@ installquake2: $(K)/kernel.img build/games/QUAKE2.EXE $(PROGRAMS)	## copy Quake 
 		python3 -I board-tools/run.py --install $(K)/kernel.img build/quake2.img; done
 testhost:			## test the keyboard and USB code on the build machine
 	tests/run.sh
-testqemu:			## test the kernel in QEMU, with a model of the Duo S (first: tests/qemu/build.sh)
+testqemu:			## test the kernel in QEMU, with models of the boards (first: tests/qemu/build.sh)
 	$(MAKE) BOARD=virt
 	$(MAKE) BOARD=sg2000
+	$(MAKE) BOARD=k1
 	tests/qemu/test.sh
 testsound: all			## test the HDMI sound with the capture device
 	python3 -I board-tools/run.py --test-sound $(K)/kernel.img build/disk.img

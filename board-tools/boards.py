@@ -1,5 +1,6 @@
 """What the scripts must know of each board. BOARD=name in the environment chooses one (make sets it).
-kernel, disk: where U-Boot loads them; the kernel address is also in kernel/<board>/board.mk."""
+kernel, disk: where U-Boot loads them. booti moves the kernel to KERNEL_BASE in kernel/<board>/board.mk:
+2 MB after the start of the RAM."""
 import os
 
 BOARDS = {
@@ -9,8 +10,8 @@ BOARDS = {
     'sg2000': dict(prompt=b'soph# ', kernel=0x80200000, disk=0x9c000000, big_disk=0x90000000,
                    before='setenv initrd_high 0xffffffffffffffff; setenv fdt_high 0xffffffffffffffff',
                    scan='mmc rescan', drive=None, crc=False),
-    # U-Boot of SpacemiT. Not tried
-    'k1': dict(prompt=b'=> ', kernel=0x10200000, disk=0x21000000, before='', scan='', drive=None, crc=False),
+    # U-Boot of SpacemiT, not tried. It loads the kernel here (its kernel_addr_r); booti moves it to 0x200000
+    'k1': dict(prompt=b'=> ', kernel=0x10000000, disk=0x21000000, before='', scan='mmc list', drive=None, crc=False),
     'virt': dict(prompt=None),		# only in QEMU
 }
 name = os.environ.get('BOARD', 'jh7110')
