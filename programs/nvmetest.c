@@ -5,11 +5,12 @@
  */
 #include "util.h"
 
-#define SIZE (64u << 20)
+#define SIZE size_of_file
 #define MAX 60000u
 
 static uint32_t buf[MAX / 4 + 4];
 static int failures;
+static uint32_t size_of_file = 64u << 20;	/* a second argument gives another number of MB, 1 to 99 */
 
 static uint8_t value(uint32_t pos) { return (pos * 0x9e3779b1u) >> 24 ^ pos >> 16; }
 
@@ -57,6 +58,13 @@ static int check_part(int h, uint32_t pos, uint8_t *b, uint32_t n)
 int main(int argc, char **argv)
 {
 	int write = argc > 1 && same(argv[1], "W"), i;
+
+	if (argc > 2) {
+		size_of_file = 0;
+		for (const char *p = argv[2]; *p >= '0' && *p <= '9' && p < argv[2] + 2; p++)
+			size_of_file = size_of_file * 10 + *p - '0';
+		size_of_file = (size_of_file ? size_of_file : 1) << 20;
+	}
 	uint32_t pos, n, t, seed = 1;
 	long h = write ? dcreat("BIG.DAT") : dopen("BIG.DAT", 0);
 

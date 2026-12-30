@@ -1,3 +1,4 @@
 /build/
 /logs/
 /board-tools/local.env
+__pycache__/

@@ -1,5 +1,6 @@
 # The board: a directory in kernel/. The programs are the same for all boards
 BOARD ?= jh7110
+export BOARD		# for board-tools/
 K := build/$(BOARD)
 include kernel/$(BOARD)/board.mk	# KERNEL_BASE; STUBS: the devices without a driver
 CROSS ?= riscv64-linux-gnu-
@@ -200,8 +201,8 @@ build/disk16.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS)
 	board-tools/mkdisk.sh $@ 16384 16
 build/disk32.img: board-tools/mkdisk.sh $(wildcard disk/*) $(PROGRAMS)
 	board-tools/mkdisk.sh $@ 40960 32
-testnvme: all			## test drive C: on the NVMe disk, with a reboot
-	python3 -I board-tools/run.py --test-nvme $(K)/kernel.img build/disk.img
+testdisk testnvme: all		## test drive C: (NVMe disk or SD card), with a reboot
+	python3 -I board-tools/run.py --test-disk $(K)/kernel.img build/disk.img
 testvideo: all			## check the HDMI picture with the capture device
 	python3 board-tools/run.py --test-video $(K)/kernel.img build/disk.img
 testvesa: all			## the same for all VESA modes
@@ -226,6 +227,10 @@ installquake2: $(K)/kernel.img build/games/QUAKE2.EXE $(PROGRAMS)	## copy Quake 
 		python3 -I board-tools/run.py --install $(K)/kernel.img build/quake2.img; done
 testhost:			## test the keyboard and USB code on the build machine
 	tests/run.sh
+testqemu:			## test the kernel in QEMU, with a model of the Duo S (first: tests/qemu/build.sh)
+	$(MAKE) BOARD=virt
+	$(MAKE) BOARD=sg2000
+	tests/qemu/test.sh
 testsound: all			## test the HDMI sound with the capture device
 	python3 -I board-tools/run.py --test-sound $(K)/kernel.img build/disk.img
 installdos: $(K)/kernel.img build/boot.img	## put DOS on drive C:, so that the board starts it without this computer
@@ -241,5 +246,5 @@ clean:				## remove build/
 	rm -rf build
 help:
 	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
-.PHONY: all games testgames run test test16 test32 testnvme testvideo testvesa testsound testhost formatnvme installdos installdoom installquake installquake2 clean help
+.PHONY: all games testgames run test test16 test32 testdisk testnvme testvideo testvesa testsound testhost testqemu formatnvme installdos installdoom installquake installquake2 clean help
 -include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(QUAKE_OBJ:.o=.d) $(Q2_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(NET_OBJ:.o=.d) $(wildcard build/net/*.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)

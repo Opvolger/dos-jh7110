@@ -23,8 +23,9 @@ static const struct signal signals[] = {
 };
 static const struct signal *now = &signals[0];
 
-static uint32_t memory[MAX_W * MAX_H] __attribute__((aligned(LINE)));	/* programs draw here */
-static uint32_t sent[MAX_W * MAX_H] __attribute__((aligned(LINE)));	/* what the display has */
+typedef uint32_t __attribute__((may_alias)) pixel;	/* also read and written two at a time */
+static pixel memory[MAX_W * MAX_H] __attribute__((aligned(LINE)));	/* programs draw here */
+static pixel sent[MAX_W * MAX_H] __attribute__((aligned(LINE)));	/* what the display has */
 struct display display = { (uint64_t *)memory, 640, 480 };
 const char display_name[] = "RISC-V DOS, DisplayLink USB";
 
@@ -105,7 +106,7 @@ static void set_signal(const struct signal *m)
 
 /* pixels x to end of a line, in commands of at most 256 pixels: some pixels, then how often the last one
    is repeated, and so on */
-static void send_pixels(const uint32_t *line, uint32_t start, int x, int end)
+static void send_pixels(const pixel *line, uint32_t start, int x, int end)
 {
 	while (x < end) {
 		int stop = end - x > 256 ? x + 256 : end;
@@ -148,15 +149,17 @@ void display_update(int y, int lines)
 	const int w = display.w;
 
 	for (; lines-- && attached; y++) {
-		uint32_t *new = memory + y * w, *old = sent + y * w;
+		pixel *new = memory + y * w, *old = sent + y * w;
 		uint64_t *a = (uint64_t *)new, *b = (uint64_t *)old;
 		const int n = w / 2;				/* pairs of pixels */
 
-		for (int i = 0; i < n; i++) {
+		for (int i = 0; i < n; ) {
 			int first = i, last = i;
 
-			if (a[i] == b[i])
+			if (a[i] == b[i]) {
+				i++;
 				continue;
+			}
 			for (; i < n && i - last < 8; i++)	/* go over small parts that did not change */
 				if (a[i] != b[i]) {
 					last = i;

@@ -1,0 +1,879 @@
+diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
+--- a/hw/riscv/duos.c
++++ b/hw/riscv/duos.c
+@@ -0,0 +1,231 @@
++/*
++ * A small part of the Milk-V Duo S (Sophgo SG2000), enough to test DOS for RISC-V:
++ * one C906 core, 512 MB RAM, UART0, PLIC, CLINT, SD card, the DWC2 USB host and the reset.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "qemu/error-report.h"
++#include "qemu/units.h"
++#include "qapi/error.h"
++#include "hw/core/boards.h"
++#include "hw/core/loader.h"
++#include "hw/core/qdev-properties.h"
++#include "hw/core/sysbus.h"
++#include "hw/char/serial-mm.h"
++#include "hw/intc/riscv_aclint.h"
++#include "hw/intc/sifive_plic.h"
++#include "hw/misc/unimp.h"
++#include "hw/riscv/boot.h"
++#include "hw/riscv/machines-qom.h"
++#include "hw/riscv/riscv_hart.h"
++#include "hw/sd/sd.h"
++#include "hw/sd/sdhci.h"
++#include "hw/usb/hcd-dwc2.h"
++#include "system/address-spaces.h"
++#include "system/blockdev.h"
++#include "system/device_tree.h"
++#include "system/runstate.h"
++#include "system/system.h"
++
++#define TYPE_DUOS_MACHINE MACHINE_TYPE_NAME("duos")
++OBJECT_DECLARE_SIMPLE_TYPE(DuosState, DUOS_MACHINE)
++
++#define RAM_BASE    0x80000000
++#define KERNEL_ADDR 0x80200000
++#define INITRD_ADDR 0x9c000000      /* as board-tools/boards.py */
++#define FDT_ADDR    0x9fe00000
++#define PLIC_BASE   0x70000000
++#define CLINT_BASE  0x74000000
++#define UART_BASE   0x04140000
++#define SD_BASE     0x04310000
++#define USB_BASE    0x04340000
++#define ROM_BASE    0x04400000
++#define TIMEBASE    25000000
++
++struct DuosState {
++    MachineState parent;
++    RISCVHartArrayState cpu;
++    MemoryRegion rom, rtc;
++    uint32_t rtc_regs[0x2000 / 4];
++};
++
++/* 0x05025000: RTC and power control; only the reset does something */
++static uint64_t rtc_read(void *opaque, hwaddr addr, unsigned size)
++{
++    return ((DuosState *)opaque)->rtc_regs[addr / 4];
++}
++
++static void rtc_write(void *opaque, hwaddr addr, uint64_t v, unsigned size)
++{
++    DuosState *s = opaque;
++
++    s->rtc_regs[addr / 4] = v;
++    if (addr == 8 && s->rtc_regs[1] == 0xab18 && s->rtc_regs[0x10cc / 4] & 1 && v & 1 << 4) {
++        qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
++    }
++}
++
++static const MemoryRegionOps rtc_ops = {
++    .read = rtc_read,
++    .write = rtc_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .impl = { .min_access_size = 4, .max_access_size = 4 },
++};
++
++static void create_fdt(MachineState *machine)
++{
++    static const uint8_t mac[6] = { 0x02, 0, 0, 0x20, 0, 1 };
++    DuosState *s = DUOS_MACHINE(machine);
++    uint32_t cpu = 1, plic = 2;
++    void *fdt = machine->fdt = create_device_tree(&(int){ 0 });
++
++    qemu_fdt_setprop_string(fdt, "/", "model", "Milk-V DuoS (QEMU)");
++    qemu_fdt_setprop_string(fdt, "/", "compatible", "milkv,duo-s");
++    qemu_fdt_setprop_cell(fdt, "/", "#address-cells", 1);
++    qemu_fdt_setprop_cell(fdt, "/", "#size-cells", 1);
++
++    qemu_fdt_add_subnode(fdt, "/cpus");
++    qemu_fdt_setprop_cell(fdt, "/cpus", "#address-cells", 1);
++    qemu_fdt_setprop_cell(fdt, "/cpus", "#size-cells", 0);
++    qemu_fdt_setprop_cell(fdt, "/cpus", "timebase-frequency", TIMEBASE);
++    qemu_fdt_add_subnode(fdt, "/cpus/cpu@0");
++    riscv_isa_write_fdt(&s->cpu.harts[0], fdt, (char *)"/cpus/cpu@0");
++    qemu_fdt_setprop_string(fdt, "/cpus/cpu@0", "compatible", "riscv");
++    qemu_fdt_setprop_string(fdt, "/cpus/cpu@0", "mmu-type", "riscv,sv39");
++    qemu_fdt_setprop_string(fdt, "/cpus/cpu@0", "status", "okay");
++    qemu_fdt_setprop_string(fdt, "/cpus/cpu@0", "device_type", "cpu");
++    qemu_fdt_setprop_cell(fdt, "/cpus/cpu@0", "reg", 0);
++    qemu_fdt_add_subnode(fdt, "/cpus/cpu@0/interrupt-controller");
++    qemu_fdt_setprop_string(fdt, "/cpus/cpu@0/interrupt-controller", "compatible", "riscv,cpu-intc");
++    qemu_fdt_setprop(fdt, "/cpus/cpu@0/interrupt-controller", "interrupt-controller", NULL, 0);
++    qemu_fdt_setprop_cell(fdt, "/cpus/cpu@0/interrupt-controller", "#interrupt-cells", 1);
++    qemu_fdt_setprop_cell(fdt, "/cpus/cpu@0/interrupt-controller", "phandle", cpu);
++
++    qemu_fdt_add_subnode(fdt, "/memory@80000000");
++    qemu_fdt_setprop_string(fdt, "/memory@80000000", "device_type", "memory");
++    qemu_fdt_setprop_cells(fdt, "/memory@80000000", "reg", RAM_BASE, machine->ram_size);
++
++    qemu_fdt_add_subnode(fdt, "/soc");
++    qemu_fdt_setprop_string(fdt, "/soc", "compatible", "simple-bus");
++    qemu_fdt_setprop(fdt, "/soc", "ranges", NULL, 0);
++    qemu_fdt_setprop_cell(fdt, "/soc", "#address-cells", 1);
++    qemu_fdt_setprop_cell(fdt, "/soc", "#size-cells", 1);
++
++    qemu_fdt_add_subnode(fdt, "/soc/clint@74000000");
++    qemu_fdt_setprop_string(fdt, "/soc/clint@74000000", "compatible", "riscv,clint0");
++    qemu_fdt_setprop_cells(fdt, "/soc/clint@74000000", "reg", CLINT_BASE, 0x10000);
++    qemu_fdt_setprop_cells(fdt, "/soc/clint@74000000", "interrupts-extended", cpu, 3, cpu, 7);
++
++    qemu_fdt_add_subnode(fdt, "/soc/interrupt-controller@70000000");
++    qemu_fdt_setprop_string(fdt, "/soc/interrupt-controller@70000000", "compatible", "riscv,plic0");
++    qemu_fdt_setprop_cells(fdt, "/soc/interrupt-controller@70000000", "reg", PLIC_BASE, 0x4000000);
++    qemu_fdt_setprop_cells(fdt, "/soc/interrupt-controller@70000000", "interrupts-extended", cpu, 11, cpu, 9);
++    qemu_fdt_setprop(fdt, "/soc/interrupt-controller@70000000", "interrupt-controller", NULL, 0);
++    qemu_fdt_setprop_cell(fdt, "/soc/interrupt-controller@70000000", "#interrupt-cells", 1);
++    qemu_fdt_setprop_cell(fdt, "/soc/interrupt-controller@70000000", "#address-cells", 0);
++    qemu_fdt_setprop_cell(fdt, "/soc/interrupt-controller@70000000", "riscv,ndev", 101);
++    qemu_fdt_setprop_cell(fdt, "/soc/interrupt-controller@70000000", "phandle", plic);
++
++    qemu_fdt_add_subnode(fdt, "/soc/serial@4140000");
++    qemu_fdt_setprop_string(fdt, "/soc/serial@4140000", "compatible", "snps,dw-apb-uart");
++    qemu_fdt_setprop_cells(fdt, "/soc/serial@4140000", "reg", UART_BASE, 0x100);
++    qemu_fdt_setprop_cell(fdt, "/soc/serial@4140000", "clock-frequency", 25000000);
++    qemu_fdt_setprop_cell(fdt, "/soc/serial@4140000", "reg-shift", 2);
++    qemu_fdt_setprop_cell(fdt, "/soc/serial@4140000", "reg-io-width", 4);
++
++    qemu_fdt_add_subnode(fdt, "/soc/ethernet@4070000");
++    qemu_fdt_setprop(fdt, "/soc/ethernet@4070000", "local-mac-address", mac, 6);
++
++    qemu_fdt_add_subnode(fdt, "/chosen");
++    qemu_fdt_setprop_string(fdt, "/chosen", "stdout-path", "/soc/serial@4140000");
++}
++
++static void duos_init(MachineState *machine)
++{
++    DuosState *s = DUOS_MACHINE(machine);
++    MemoryRegion *mem = get_system_memory();
++    char plic_config[] = "MS";
++    DeviceState *plic, *dev, *card;
++    RISCVBootInfo info = { 0 };
++    hwaddr fw = RAM_BASE;
++    DriveInfo *di;
++
++    object_initialize_child(OBJECT(machine), "cpu", &s->cpu, TYPE_RISCV_HART_ARRAY);
++    qdev_prop_set_uint32(DEVICE(&s->cpu), "num-harts", 1);
++    qdev_prop_set_string(DEVICE(&s->cpu), "cpu-type", machine->cpu_type);
++    qdev_prop_set_uint64(DEVICE(&s->cpu), "resetvec", ROM_BASE);
++    sysbus_realize(SYS_BUS_DEVICE(&s->cpu), &error_fatal);
++
++    memory_region_add_subregion(mem, RAM_BASE, machine->ram);
++    memory_region_init_rom(&s->rom, NULL, "duos.rom", 0x10000, &error_fatal);
++    memory_region_add_subregion(mem, ROM_BASE, &s->rom);
++    /* everything else can be read as 0 and written; see -d unimp */
++    create_unimplemented_device("sg2000", 0x01000000, 0x0e000000);
++    memory_region_init_io(&s->rtc, OBJECT(machine), &rtc_ops, s, "duos.rtc", 0x2000);
++    memory_region_add_subregion(mem, 0x05025000, &s->rtc);
++
++    plic = sifive_plic_create(PLIC_BASE, plic_config, 1, 0, 102, 31, 0, 0x1000, 0x2000, 0x80,
++                              0x200000, 0x1000, 0x4000000);
++    riscv_aclint_swi_create(CLINT_BASE, 0, 1, false);
++    riscv_aclint_mtimer_create(CLINT_BASE + 0x4000, RISCV_ACLINT_DEFAULT_MTIMER_SIZE, 0, 1,
++                               RISCV_ACLINT_DEFAULT_MTIMECMP, RISCV_ACLINT_DEFAULT_MTIME, TIMEBASE, true);
++    serial_mm_init(mem, UART_BASE, 2, qdev_get_gpio_in(plic, 44), 399193, serial_hd(0), DEVICE_LITTLE_ENDIAN);
++
++    dev = qdev_new(TYPE_SYSBUS_SDHCI);
++    qdev_prop_set_uint8(dev, "sd-spec-version", 3);
++    qdev_prop_set_uint64(dev, "capareg", 0x57834b4);
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
++    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, SD_BASE);
++    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, qdev_get_gpio_in(plic, 36));
++    di = drive_get(IF_SD, 0, 0);
++    if (di) {
++        card = qdev_new(TYPE_SD_CARD);
++        qdev_prop_set_drive_err(card, "drive", blk_by_legacy_dinfo(di), &error_fatal);
++        qdev_realize_and_unref(card, qdev_get_child_bus(dev, "sd-bus"), &error_fatal);
++    }
++
++    dev = qdev_new(TYPE_DWC2_USB);
++    object_property_add_const_link(OBJECT(dev), "dma-mr", OBJECT(mem));
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
++    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, USB_BASE);
++    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, qdev_get_gpio_in(plic, 30));
++
++    create_fdt(machine);
++    riscv_boot_info_init(&info, &s->cpu);
++    riscv_find_and_load_firmware(machine, &info, riscv_default_firmware_name(&s->cpu), &fw, NULL);
++    if (machine->kernel_filename) {
++        riscv_load_kernel(machine, &info, KERNEL_ADDR, false, NULL);
++        if (machine->initrd_filename) {
++            ssize_t n = load_image_targphys(machine->initrd_filename, INITRD_ADDR, 32 * MiB, &error_fatal);
++
++            qemu_fdt_setprop_cell(machine->fdt, "/chosen", "linux,initrd-start", INITRD_ADDR);
++            qemu_fdt_setprop_cell(machine->fdt, "/chosen", "linux,initrd-end", INITRD_ADDR + n);
++        }
++    }
++    riscv_load_fdt(FDT_ADDR, machine->fdt);
++    riscv_setup_rom_reset_vec(machine, &s->cpu, RAM_BASE, ROM_BASE, 0x10000, KERNEL_ADDR, FDT_ADDR);
++}
++
++static void duos_class_init(ObjectClass *oc, const void *data)
++{
++    MachineClass *mc = MACHINE_CLASS(oc);
++
++    mc->desc = "Milk-V Duo S (Sophgo SG2000), partly";
++    mc->init = duos_init;
++    mc->default_cpu_type = TYPE_RISCV_CPU_THEAD_C906;
++    mc->default_ram_id = "duos.ram";
++    mc->default_ram_size = 512 * MiB;
++    mc->block_default_type = IF_SD;
++}
++
++static const TypeInfo duos_types[] = {
++    {
++        .name = TYPE_DUOS_MACHINE,
++        .parent = TYPE_MACHINE,
++        .class_init = duos_class_init,
++        .instance_size = sizeof(DuosState),
++        .interfaces = riscv64_machine_interfaces,
++    },
++};
++DEFINE_TYPES(duos_types)
+diff -ruN a/hw/riscv/Kconfig b/hw/riscv/Kconfig
+--- a/hw/riscv/Kconfig
++++ b/hw/riscv/Kconfig
+@@ -162,3 +162,16 @@
+     select SERIAL_MM
+     select UNIMP
+     select K230_WDT
++
++config DUOS
++    bool
++    default y
++    depends on RISCV64
++    select RISCV_ACLINT
++    select SIFIVE_PLIC
++    select SERIAL_MM
++    select UNIMP
++    select SDHCI
++    select SD
++    select USB_DWC2
++    select USB_DISPLAYLINK
+diff -ruN a/hw/riscv/meson.build b/hw/riscv/meson.build
+--- a/hw/riscv/meson.build
++++ b/hw/riscv/meson.build
+@@ -20,5 +20,6 @@
+ riscv_ss.add(when: 'CONFIG_RISCV_MIPS_CPS', if_true: files('cps.c'))
+ riscv_ss.add(when: 'CONFIG_MIPS_BOSTON_AIA', if_true: files('boston-aia.c'))
+ riscv_ss.add(when: 'CONFIG_K230', if_true: files('k230.c'))
++riscv_ss.add(when: 'CONFIG_DUOS', if_true: files('duos.c'))
+ 
+ hw_arch += {'riscv': riscv_ss}
+diff -ruN a/hw/usb/dev-displaylink.c b/hw/usb/dev-displaylink.c
+--- a/hw/usb/dev-displaylink.c
++++ b/hw/usb/dev-displaylink.c
+@@ -0,0 +1,362 @@
++/*
++ * An old (USB 2.0) DisplayLink adapter, as the "udl" driver of Linux knows it. It decodes the
++ * commands into a picture and reports everything that is not right.
++ *
++ * SPDX-License-Identifier: GPL-2.0-only
++ */
++#include "qemu/osdep.h"
++#include "qemu/error-report.h"
++#include "qapi/error.h"
++#include "ui/console.h"
++#include "hw/usb/usb.h"
++#include "desc.h"
++#include "hw/core/qdev-properties.h"
++#include "migration/vmstate.h"
++#include "qom/object.h"
++
++#define TYPE_DLINK "usb-displaylink"
++OBJECT_DECLARE_SIMPLE_TYPE(DLinkState, DLINK)
++
++struct DLinkState {
++    USBDevice dev;
++    QemuConsole *con;
++    uint8_t regs[256];
++    uint8_t cmd[2048];
++    int len, channel, dirty;
++    uint8_t vram[1 << 24];
++    uint64_t bytes, pixels;
++    int errors;
++};
++
++enum { STR_MANUFACTURER = 1, STR_PRODUCT, STR_SERIALNUMBER };
++static const USBDescStrings desc_strings = {
++    [STR_MANUFACTURER] = "DisplayLink",
++    [STR_PRODUCT] = "USB to VGA (QEMU)",
++    [STR_SERIALNUMBER] = "1",
++};
++static const USBDescIface desc_iface = {
++    .bInterfaceNumber = 0,
++    .bNumEndpoints = 1,
++    .bInterfaceClass = 0xff,
++    .eps = (USBDescEndpoint[]) {
++        { .bEndpointAddress = USB_DIR_OUT | 1, .bmAttributes = USB_ENDPOINT_XFER_BULK, .wMaxPacketSize = 512 },
++    },
++};
++static const USBDescDevice desc_device = {
++    .bcdUSB = 0x0200,
++    .bMaxPacketSize0 = 64,
++    .bNumConfigurations = 1,
++    .confs = (USBDescConfig[]) {
++        { .bNumInterfaces = 1, .bConfigurationValue = 1, .bmAttributes = USB_CFG_ATT_ONE, .bMaxPower = 250,
++          .nif = 1, .ifs = &desc_iface },
++    },
++};
++static const USBDesc desc_dlink = {
++    .id = { .idVendor = 0x17e9, .idProduct = 0x01ae, .bcdDevice = 0x0100, .iManufacturer = STR_MANUFACTURER,
++            .iProduct = STR_PRODUCT, .iSerialNumber = STR_SERIALNUMBER },
++    .high = &desc_device,
++    .str = desc_strings,
++};
++
++static void G_GNUC_PRINTF(2, 3) problem(DLinkState *s, const char *fmt, ...)
++{
++    va_list ap;
++
++    if (s->errors++ > 20) {
++        return;
++    }
++    va_start(ap, fmt);
++    fprintf(stderr, "DISPLAYLINK ERROR: ");
++    vfprintf(stderr, fmt, ap);
++    fprintf(stderr, "\n");
++    va_end(ap);
++}
++
++static int unlfsr(int v)
++{
++    uint32_t lv = 0xffff;
++
++    for (int i = 0; i < 65536; i++) {
++        if (lv == v) {
++            return i;
++        }
++        lv = (lv << 1 | (((lv >> 15) ^ (lv >> 4) ^ (lv >> 2) ^ (lv >> 1)) & 1)) & 0xffff;
++    }
++    return -1;
++}
++
++static void set_mode(DLinkState *s)
++{
++    int r[0x1e];
++    int w = s->regs[0x0f] << 8 | s->regs[0x10], h = s->regs[0x17] << 8 | s->regs[0x18];
++    int khz = (s->regs[0x1b] | s->regs[0x1c] << 8) * 5, base = s->regs[0x20] << 16 | s->regs[0x21] << 8 | s->regs[0x22];
++    int ht, vt;
++
++    for (int i = 1; i <= 0x15; i += 2) {
++        r[i] = unlfsr(s->regs[i] << 8 | s->regs[i + 1]);
++    }
++    if (!w || !h) {
++        return;
++    }
++    ht = r[9] + 1, vt = r[0x11];
++    fprintf(stderr, "displaylink: %dx%d, %d kHz, total %dx%d, %d mHz, hsync %d, vsync %d, start %d,%d, blank %d\n", w, h, khz,
++            ht, vt, ht && vt ? (int)(khz * 1000000ll / ht / vt) : 0, r[0xd] - 1, r[0x15], r[1], r[5], s->regs[0x1f]);
++    if (r[3] - r[1] != w || r[7] - r[5] != h || ht <= w || vt <= h || r[0xb] != 1 || r[0x13] != 0 || base ||
++        s->regs[0]) {
++        problem(s, "the registers of the mode are not right");
++    }
++    if (w <= 2048 && h <= 2048) {
++        qemu_console_resize(s->con, w, h);
++        s->dirty = 1;
++    }
++}
++
++static void put_pixels(DLinkState *s, uint32_t *a, int hi, int lo, int n)
++{
++    for (; n--; *a = (*a + 2) & 0xffffff) {
++        s->vram[*a] = hi, s->vram[*a ^ 1] = lo;
++        s->pixels++;
++    }
++    s->dirty = 1;
++}
++
++/* returns the length of the command, 0 = not complete, -1 = wrong */
++static int command(DLinkState *s, const uint8_t *c, int len)
++{
++    uint32_t a;
++    int count, done, p;
++
++    if (c[0] != 0xaf) {
++        return -1;
++    }
++    if (len < 2) {
++        return 0;
++    }
++    switch (c[1]) {
++    case 0xaf:
++        return 1;
++    case 0x20:
++        if (len < 4) {
++            return 0;
++        }
++        s->regs[c[2]] = c[3];
++        if (c[2] == 0xff && c[3] == 0xff) {
++            set_mode(s);
++        }
++        return 4;
++    case 0x6a:
++        return len < 9 ? 0 : 9;
++    case 0x68:
++    case 0x6b:
++        if (len < 6) {
++            return 0;
++        }
++        a = c[2] << 16 | c[3] << 8 | c[4];
++        count = c[5] ? c[5] : 256;
++        p = 6;
++        if (a & 1) {
++            problem(s, "odd address %x", a);
++        }
++        for (done = 0; done < count; ) {
++            int raw = count, rep = 0;
++
++            if (c[1] == 0x6b) {
++                if (len < p + 1) {
++                    return 0;
++                }
++                raw = c[p] ? c[p] : 256;
++                p++;
++            }
++            if (len < p + 2 * raw) {
++                return 0;
++            }
++            if (done + raw > count) {
++                problem(s, "too many pixels: %d + %d of %d", done, raw, count);
++                return -1;
++            }
++            p += 2 * raw;
++            done += raw;
++            if (c[1] == 0x6b && done < count) {
++                if (len < p + 1) {
++                    return 0;
++                }
++                rep = c[p++];
++                if (done + rep > count) {
++                    problem(s, "repeat too long: %d + %d of %d", done, rep, count);
++                    return -1;
++                }
++                done += rep;
++            }
++        }
++        /* it is complete: do it again, now for real */
++        p = 6;
++        for (done = 0; done < count; ) {
++            int raw = count;
++
++            if (c[1] == 0x6b) {
++                raw = c[p] ? c[p] : 256;
++                p++;
++            }
++            for (int i = 0; i < raw; i++, p += 2) {
++                put_pixels(s, &a, c[p], c[p + 1], 1);
++            }
++            done += raw;
++            if (c[1] == 0x6b && done < count) {
++                put_pixels(s, &a, c[p - 2], c[p - 1], c[p]);
++                done += c[p++];
++            }
++        }
++        return p;
++    }
++    return -1;
++}
++
++static void dlink_handle_data(USBDevice *dev, USBPacket *p)
++{
++    DLinkState *s = DLINK(dev);
++    int left = p->iov.size, off, n;
++
++    if (p->pid != USB_TOKEN_OUT || p->ep->nr != 1) {
++        p->status = USB_RET_STALL;
++        return;
++    }
++    if (!s->channel) {
++        problem(s, "data before the channel is selected");
++    }
++    s->bytes += left;
++    while (left) {
++        int part = MIN(left, (int)sizeof(s->cmd) - s->len);
++
++        usb_packet_copy(p, s->cmd + s->len, part);
++        s->len += part;
++        left -= part;
++        for (off = 0; off < s->len; off += n) {
++            n = command(s, s->cmd + off, s->len - off);
++            if (n < 0) {
++                problem(s, "bad command %02x %02x", s->cmd[off], s->cmd[off + 1]);
++                off = s->len;
++                break;
++            }
++            if (!n) {
++                break;
++            }
++        }
++        s->len -= off;
++        memmove(s->cmd, s->cmd + off, s->len);
++    }
++}
++
++static void dlink_handle_control(USBDevice *dev, USBPacket *p, int request, int value, int index, int length,
++                                 uint8_t *data)
++{
++    static const uint8_t key[16] = { 0x57, 0xcd, 0xdc, 0xa7, 0x1c, 0x88, 0x5e, 0x15,
++                                     0x60, 0xfe, 0xc6, 0x97, 0x16, 0x3d, 0x47, 0xf2 };
++    static const uint8_t vendor[] = { 0x0b, 0x5f, 1, 0, 9, 0x00, 0x02, 4, 0x00, 0x00, 0x14, 0x00 };
++    DLinkState *s = DLINK(dev);
++
++    if (request == (DeviceRequest | USB_REQ_GET_DESCRIPTOR) && value >> 8 == 0x5f) {
++        memcpy(data, vendor, MIN(length, (int)sizeof(vendor)));
++        p->actual_length = MIN(length, (int)sizeof(vendor));
++        return;
++    }
++    if (request == (VendorDeviceOutRequest | 0x12)) {
++        s->channel = length == 16 && !memcmp(data, key, 16);
++        if (!s->channel) {
++            problem(s, "wrong key");
++        }
++        return;
++    }
++    if (request == (VendorDeviceRequest | 0x02) && index == 0xa1) {
++        static const uint8_t edid[] = { 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0 };
++
++        data[0] = 0;
++        data[1] = value >> 8 < 8 ? edid[value >> 8] : 0;
++        p->actual_length = 2;
++        return;
++    }
++    if (usb_desc_handle_control(dev, p, request, value, index, length, data) < 0) {
++        p->status = USB_RET_STALL;
++    }
++}
++
++static bool dlink_update(void *opaque)
++{
++    DLinkState *s = opaque;
++    DisplaySurface *sf = qemu_console_surface(s->con);
++    int w = surface_width(sf), h = surface_height(sf);
++
++    if (!s->dirty) {
++        return true;
++    }
++    s->dirty = 0;
++    for (int y = 0; y < h; y++) {
++        uint32_t *d = (uint32_t *)((uint8_t *)surface_data(sf) + y * surface_stride(sf));
++
++        for (int x = 0; x < w; x++) {
++            uint32_t a = (y * w + x) * 2 & 0xffffff, v = s->vram[a] << 8 | s->vram[a + 1];
++            int r = v >> 11, g = v >> 5 & 63, b = v & 31;
++
++            d[x] = s->regs[0x1f] ? 0 : (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
++        }
++    }
++    qemu_console_update_full(s->con);
++    return true;
++}
++
++static void dlink_invalidate(void *opaque)
++{
++    ((DLinkState *)opaque)->dirty = 1;
++}
++
++static const GraphicHwOps dlink_ops = { .invalidate = dlink_invalidate, .gfx_update = dlink_update };
++
++static void dlink_reset(USBDevice *dev)
++{
++    DLinkState *s = DLINK(dev);
++
++    s->channel = s->len = 0;
++    memset(s->regs, 0, sizeof(s->regs));
++    memset(s->vram, 0x55, sizeof(s->vram));
++}
++
++static void dlink_realize(USBDevice *dev, Error **errp)
++{
++    DLinkState *s = DLINK(dev);
++
++    usb_desc_create_serial(dev);
++    usb_desc_init(dev);
++    s->con = qemu_graphic_console_create(DEVICE(dev), 0, &dlink_ops, s);
++    qemu_console_resize(s->con, 640, 480);
++}
++
++static void dlink_unrealize(USBDevice *dev)
++{
++    DLinkState *s = DLINK(dev);
++
++    fprintf(stderr, "displaylink: %" PRIu64 " bytes, %" PRIu64 " pixels, %d errors\n", s->bytes, s->pixels, s->errors);
++    qemu_graphic_console_close(s->con);
++}
++
++static const VMStateDescription vmstate_dlink = { .name = "usb-displaylink", .unmigratable = 1 };
++
++static void dlink_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++    USBDeviceClass *uc = USB_DEVICE_CLASS(klass);
++
++    uc->product_desc = "DisplayLink USB 2.0";
++    uc->usb_desc = &desc_dlink;
++    uc->realize = dlink_realize;
++    uc->unrealize = dlink_unrealize;
++    uc->handle_attach = usb_desc_attach;
++    uc->handle_reset = dlink_reset;
++    uc->handle_control = dlink_handle_control;
++    uc->handle_data = dlink_handle_data;
++    dc->vmsd = &vmstate_dlink;
++    set_bit(DEVICE_CATEGORY_DISPLAY, dc->categories);
++}
++
++static const TypeInfo dlink_types[] = {
++    { .name = TYPE_DLINK, .parent = TYPE_USB_DEVICE, .instance_size = sizeof(DLinkState), .class_init = dlink_class_init },
++};
++DEFINE_TYPES(dlink_types)
+diff -ruN a/hw/usb/dev-hub.c b/hw/usb/dev-hub.c
+--- a/hw/usb/dev-hub.c
++++ b/hw/usb/dev-hub.c
+@@ -140,6 +140,36 @@
+     },
+ };
+ 
++static const USBDescDevice desc_device_hub_high = {
++    .bcdUSB                        = 0x0200,
++    .bDeviceClass                  = USB_CLASS_HUB,
++    .bDeviceProtocol               = 1,         /* one transaction translator */
++    .bMaxPacketSize0               = 64,
++    .bNumConfigurations            = 1,
++    .confs = (USBDescConfig[]) {
++        {
++            .bNumInterfaces        = 1,
++            .bConfigurationValue   = 1,
++            .bmAttributes          = USB_CFG_ATT_ONE | USB_CFG_ATT_SELFPOWER |
++                                     USB_CFG_ATT_WAKEUP,
++            .nif = 1,
++            .ifs = &(const USBDescIface) {
++                .bInterfaceNumber  = 0,
++                .bNumEndpoints     = 1,
++                .bInterfaceClass   = USB_CLASS_HUB,
++                .eps = (USBDescEndpoint[]) {
++                    {
++                        .bEndpointAddress = USB_DIR_IN | 0x01,
++                        .bmAttributes     = USB_ENDPOINT_XFER_INT,
++                        .wMaxPacketSize   = 1 + DIV_ROUND_UP(MAX_PORTS, 8),
++                        .bInterval        = 12,
++                    },
++                },
++            },
++        },
++    },
++};
++
+ static const USBDesc desc_hub = {
+     .id = {
+         .idVendor          = 0x0409,
+@@ -150,6 +180,7 @@
+         .iSerialNumber     = STR_SERIALNUMBER,
+     },
+     .full = &desc_device_hub,
++    .high = &desc_device_hub_high,
+     .str  = desc_strings,
+ };
+ 
+@@ -245,6 +276,7 @@
+     /* Let upstream know the device on this port is gone */
+     s->dev.port->ops->child_detach(s->dev.port, port1->dev);
+ 
++    port->wPortStatus &= ~PORT_STAT_HIGH_SPEED;
+     usb_hub_port_clear(port, PORT_STAT_CONNECTION);
+     usb_hub_port_clear(port, PORT_STAT_ENABLE);
+     usb_hub_port_clear(port, PORT_STAT_SUSPEND);
+@@ -422,6 +454,9 @@
+                 if (pdev && pdev->attached) {
+                     usb_device_reset(pdev);
+                     usb_hub_port_set(port, PORT_STAT_ENABLE);
++                    if (pdev->speed == USB_SPEED_HIGH) {
++                        port->wPortStatus |= PORT_STAT_HIGH_SPEED;
++                    }
+                 }
+                 usb_wakeup(s->intr, 0);
+                 break;
+@@ -614,7 +649,7 @@
+         port = &s->ports[i];
+         usb_register_port(usb_bus_from_device(dev),
+                           &port->port, s, i, &usb_hub_port_ops,
+-                          USB_SPEED_MASK_LOW | USB_SPEED_MASK_FULL);
++                          USB_SPEED_MASK_LOW | USB_SPEED_MASK_FULL | USB_SPEED_MASK_HIGH);
+         usb_port_location(&port->port, dev->port, i+1);
+     }
+     usb_hub_handle_reset(dev);
+diff -ruN a/hw/usb/hcd-dwc2.c b/hw/usb/hcd-dwc2.c
+--- a/hw/usb/hcd-dwc2.c
++++ b/hw/usb/hcd-dwc2.c
+@@ -220,6 +220,122 @@
+     "Out", "In"
+ };
+ 
++/*
++ * Additions for DOS for RISC-V: split transactions, data toggles, an error when no device answers.
++ * DWC2 ERROR on stderr: the driver does something that real hardware does not accept.
++ */
++static uint8_t toggles[128][32];        /* expected PID of each endpoint; + 16 for IN */
++
++static void G_GNUC_PRINTF(1, 2) dwc2_problem(const char *fmt, ...)
++{
++    static int count;
++    va_list ap;
++
++    if (count++ > 20) {
++        return;
++    }
++    va_start(ap, fmt);
++    fprintf(stderr, "DWC2 ERROR: ");
++    vfprintf(stderr, fmt, ap);
++    fprintf(stderr, "\n");
++    va_end(ap);
++}
++
++static void dwc2_halt_chan(DWC2State *s, uint32_t index, uint32_t why)
++{
++    s->hreg1[index] &= ~HCCHAR_CHENA;
++    s->hreg1[index + 2] |= why | HCINTMSK_CHHLTD;
++    dwc2_update_hc_irq(s, index);
++}
++
++/* returns true if the transaction is done with this */
++static bool dwc2_check(DWC2State *s, uint32_t index, USBDevice *dev)
++{
++    static int count, frame[DWC2_NB_CHAN];
++    uint32_t hcchar = s->hreg1[index], split = s->hreg1[index + 1], hctsiz = s->hreg1[index + 4];
++    uint32_t mps = get_field(hcchar, HCCHAR_MPS), len = get_field(hctsiz, TSIZ_XFERSIZE);
++    uint32_t pcnt = get_field(hctsiz, TSIZ_PKTCNT), pid = get_field(hctsiz, TSIZ_SC_MC_PID);
++    uint32_t type = get_field(hcchar, HCCHAR_EPTYPE);
++    int ep = get_field(hcchar, HCCHAR_EPNUM) + (get_bit(hcchar, HCCHAR_EPDIR) ? 16 : 0);
++    bool port_high = get_field(s->hprt0, HPRT0_SPD) == HPRT0_SPD_HIGH_SPEED;
++    int now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 125000;
++
++    if (!dev || !(s->hprt0 & HPRT0_ENA)) {
++        dwc2_halt_chan(s, index, HCINTMSK_XACTERR);
++        return true;
++    }
++    if (s->hreg1[index + 5] & 3) {
++        dwc2_problem("DMA address %x", s->hreg1[index + 5]);
++    }
++    if (pcnt != (len ? DIV_ROUND_UP(len, mps) : 1)) {
++        dwc2_problem("%d packets of %d for %d bytes", pcnt, mps, len);
++    }
++    if (ep & 16 && len % mps) {
++        dwc2_problem("IN transfer of %d bytes, packets of %d", len, mps);
++    }
++    if (!!get_bit(hcchar, HCCHAR_LSPDDEV) != (dev->speed == USB_SPEED_LOW)) {
++        dwc2_problem("wrong low speed bit for device %d", dev->addr);
++    }
++    if (type == USB_ENDPOINT_XFER_CONTROL && pid == TSIZ_SC_MC_PID_SETUP) {
++        toggles[dev->addr][0] = toggles[dev->addr][16] = 2;     /* DATA1 */
++    } else if (pid != toggles[dev->addr][ep]) {
++        dwc2_problem("device %d endpoint %x: PID %d, not %d", dev->addr, ep, pid, toggles[dev->addr][ep]);
++        dwc2_halt_chan(s, index, HCINTMSK_DATATGLERR);
++        return true;
++    }
++    if (port_high != (dev->speed == USB_SPEED_HIGH) && !(split & HCSPLT_SPLTENA)) {
++        dwc2_problem("device %d needs split transactions", dev->addr);
++        dwc2_halt_chan(s, index, HCINTMSK_XACTERR);
++        return true;
++    }
++    if (split & HCSPLT_SPLTENA) {
++        USBDevice *hub = dwc2_find_device(s, get_field(split, HCSPLT_HUBADDR));
++
++        if (!hub || hub->speed != USB_SPEED_HIGH || dev->port->index + 1 != get_field(split, HCSPLT_PRTADDR) ||
++            dev->speed == USB_SPEED_HIGH || pcnt != 1) {
++            dwc2_problem("wrong split: hub %d port %d", get_field(split, HCSPLT_HUBADDR),
++                         get_field(split, HCSPLT_PRTADDR));
++            dwc2_halt_chan(s, index, HCINTMSK_XACTERR);
++            return true;
++        }
++        count++;
++        if (!(split & HCSPLT_COMPSPLT)) {       /* the hub takes it, or has no room */
++            frame[index >> 3] = now;
++            dwc2_halt_chan(s, index, count % 13 ? HCINTMSK_ACK : HCINTMSK_NAK);
++            return true;
++        }
++        if (now - frame[index >> 3] < 1 || count % 5 == 0) {    /* not ready */
++            dwc2_halt_chan(s, index, HCINTMSK_NYET);
++            return true;
++        }
++    }
++    return false;
++}
++
++static void dwc2_next_toggle(DWC2State *s, uint32_t index, USBDevice *dev, uint32_t pid, int packets)
++{
++    uint32_t hcchar = s->hreg1[index], hctsiz = s->hreg1[index + 4];
++    int ep = get_field(hcchar, HCCHAR_EPNUM) + (get_bit(hcchar, HCCHAR_EPDIR) ? 16 : 0);
++    const uint8_t *b = s->usb_buf[index >> 3];
++
++    if (pid == USB_TOKEN_SETUP) {
++        if (b[0] == 0 && b[1] == USB_REQ_SET_CONFIGURATION) {
++            memset(&toggles[dev->addr][1], 0, 15);
++            memset(&toggles[dev->addr][17], 0, 15);
++        }
++        if (b[0] == 2 && b[1] == USB_REQ_CLEAR_FEATURE) {
++            toggles[dev->addr][(b[4] & 15) + (b[4] & 0x80 ? 16 : 0)] = 0;
++        }
++        set_field(&hctsiz, 2, TSIZ_SC_MC_PID);
++    } else {
++        if (packets & 1 || !packets) {
++            toggles[dev->addr][ep] ^= 2;
++        }
++        set_field(&hctsiz, toggles[dev->addr][ep], TSIZ_SC_MC_PID);
++    }
++    s->hreg1[index + 4] = hctsiz;
++}
++
+ static void dwc2_handle_packet(DWC2State *s, uint32_t devadr, USBDevice *dev,
+                                USBEndpoint *ep, uint32_t index, bool send)
+ {
+@@ -350,13 +466,14 @@
+         s->hreg1[index + 4] = hctsiz;
+         hcdma += actual;
+         s->hreg1[index + 5] = hcdma;
++        dwc2_next_toggle(s, index, dev, pid, tpcnt);
+ 
+         if (!pcnt || len == 0 || actual == 0) {
+             done = true;
+         }
+     } else {
+         intr |= pintr[stsidx];
+-        if (p->packet.status == USB_RET_NAK &&
++        if (p->packet.status == USB_RET_NAK && !(s->hreg1[index + 1] & HCSPLT_SPLTENA) &&
+             (eptype == USB_ENDPOINT_XFER_CONTROL ||
+              eptype == USB_ENDPOINT_XFER_BULK)) {
+             /*
+@@ -631,7 +748,7 @@
+     dev = dwc2_find_device(s, devadr);
+ 
+     trace_usb_dwc2_enable_chan(index >> 3, dev, &p->packet, epnum);
+-    if (dev == NULL) {
++    if (dwc2_check(s, index, dev)) {
+         return;
+     }
+ 
+diff -ruN a/hw/usb/Kconfig b/hw/usb/Kconfig
+--- a/hw/usb/Kconfig
++++ b/hw/usb/Kconfig
+@@ -146,3 +146,7 @@
+ config USB_CHIPIDEA
+     bool
+     select USB_EHCI_SYSBUS
++
++config USB_DISPLAYLINK
++    bool
++    depends on USB
+diff -ruN a/hw/usb/meson.build b/hw/usb/meson.build
+--- a/hw/usb/meson.build
++++ b/hw/usb/meson.build
+@@ -37,6 +37,7 @@
+ system_ss.add(when: 'CONFIG_USB_HUB', if_true: files('dev-hub.c'))
+ system_ss.add(when: 'CONFIG_USB_HID', if_true: files('dev-hid.c'))
+ system_ss.add(when: 'CONFIG_USB_TABLET_WACOM', if_true: files('dev-wacom.c'))
++system_ss.add(when: 'CONFIG_USB_DISPLAYLINK', if_true: files('dev-displaylink.c'))
+ system_ss.add(when: 'CONFIG_USB_STORAGE_CORE', if_true: files('dev-storage.c'))
+ system_ss.add(when: 'CONFIG_USB_STORAGE_BOT', if_true: files('dev-storage-bot.c'))
+ system_ss.add(when: 'CONFIG_USB_STORAGE_CLASSIC', if_true: files('dev-storage-classic.c'))

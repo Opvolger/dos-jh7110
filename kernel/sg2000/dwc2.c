@@ -225,13 +225,15 @@ static void step_all(void)
 
 /* ---- the display ---- */
 
-static struct { struct dev *d; struct ep *e; int failed; } screen;
+static struct { struct dev *d; struct ep *e; int failed, sent; } screen;	/* sent: look at the result */
 
 void usb_bulk_start(const void *p, uint32_t len)
 {
-	if (screen.d && !screen.failed)
-		begin(CH_BULK, screen.d, screen.d - devs, screen.e->address & 15, 0, BULK_EP, screen.e->toggle,
-		      screen.e->size, p, len);
+	if (!screen.d || screen.failed)
+		return;
+	screen.sent = 1;
+	begin(CH_BULK, screen.d, screen.d - devs, screen.e->address & 15, 0, BULK_EP, screen.e->toggle,
+	      screen.e->size, p, len);
 }
 
 int usb_bulk_wait(void)
@@ -246,7 +248,8 @@ int usb_bulk_wait(void)
 		if (x->busy && (passed(x->start, 1000) || !(USB(HPRT0) & PORT_ENABLED)))
 			stop(CH_BULK);
 	}
-	if (x->d == screen.d) {
+	if (screen.sent) {
+		screen.sent = 0;
 		screen.e->toggle = x->pid;
 		if (x->result != OK) {
 			screen.failed = 1;
@@ -572,7 +575,7 @@ static int set_up(void)
 					goto failed;
 				screen.d = d;
 				screen.e = &d->ep[i];
-				screen.failed = 0;
+				screen.failed = screen.sent = 0;
 				dlink_attach(pixels);
 			}
 		}
@@ -686,7 +689,7 @@ static int main_task(void)
 			if (screen.d) {
 				screen.e->errors++;
 				screen.e->toggle = DATA0;
-				screen.failed = 0;
+				screen.failed = screen.sent = 0;
 				dlink_attach(0);
 			}
 		} else {

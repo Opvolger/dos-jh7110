@@ -1,5 +1,7 @@
 """Load the kernel and a disk image into RAM (TFTP, or serial YMODEM if that fails) and start it.
-usage: run.py [--test | --test-nvme | --test-video | --test-vesa | --test-sound | --install | --format-nvme] build/jh7110/kernel.img build/disk.img
+usage: run.py [--test | --test-disk | --test-video | --test-vesa | --test-sound | --install | --format-nvme] build/jh7110/kernel.img build/disk.img
+BOARD=name chooses the board (boards.py). QEMU=path of qemu-system-riscv64: not a real board but a model
+of it (tests/qemu/); "reset" ends the model and it starts again.
 Only --format-nvme writes to the NVMe disk from here: it ERASES the disk and makes one FAT32
 partition "DOS" of 8 GB, drive C:. TFTP serves the project root (TFTP_SERVER overrides
 the address). The board must be in DOS, at the U-Boot prompt, or booting (autoboot is interrupted).
@@ -7,18 +9,29 @@ the address). The board must be in DOS, at the U-Boot prompt, or booting (autobo
 FAT driver gives a new directory a short name with ~1, the only name that DOS sees).
 --test: run the self test and some shell commands, then apply the changed sectors to a copy of the
 image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at the U-Boot prompt.
---test-nvme: write files to C:, reboot, check them in DOS and in U-Boot.
+--test-disk: write files to C:, reboot, check them in DOS and in U-Boot.
 --test-video, --test-vesa: check the HDMI picture with the capture device.
+--test-usb: keyboard, screen and hub, also plugging in and out (only with QEMU).
 --test-sound: record the HDMI sound with the capture device and check the tones of SNDTEST.EXE."""
 import datetime, os, re, socket, subprocess, sys, time, zlib
 import serial
 
 args = sys.argv[1:]
 test = '--test' in args
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))	# python3 -I does not do this
+from boards import board, name as board_name
 kernel, disk = [a for a in args if a[:2] != '--']
-PORT, PROMPT = os.environ.get('SERIAL_PORT', '/dev/ttyUSB0'), b'StarFive # '
-KADDR, DADDR = 0x40200000, 0x48000000
-s = serial.Serial(PORT, 115200, timeout=0.02)
+PORT, PROMPT, QEMU = os.environ.get('SERIAL_PORT', '/dev/ttyUSB0'), board['prompt'], os.environ.get('QEMU')
+if QEMU:
+    sys.path.insert(0, 'tests/qemu')
+    import atexit, machine
+    atexit.register(machine.clean)
+    s = None
+else:
+    if not PROMPT: sys.exit(f'{board_name}: only in QEMU')
+    KADDR, DADDR = board['kernel'], board['disk']
+    if os.path.getsize(disk) > 32 << 20: DADDR = board.get('big_disk', DADDR)
+    s = serial.Serial(PORT, 115200, timeout=0.02)
 log = b''
 bad = []
 
@@ -42,6 +55,9 @@ def wait(text, t, spam=None, quiet=False):
         if not quiet:
             sys.stdout.write(d.decode(errors='replace')); sys.stdout.flush()
 def to_prompt(t):
+    if QEMU:
+        if s and not machine.stopped(s, 15): sys.exit('*** the board did not reset')
+        return
     s.write(b'\x03\rreboot\r')	# in case DOS is running; U-Boot does not know this command
     wait(PROMPT, t, b'\x03', quiet=True)
     global rest
@@ -76,9 +92,15 @@ def load(img, addr):
 def boot():
     global now, network
     network = None		# U-Boot has just started
+    if QEMU:
+        global s
+        now = datetime.datetime.now()
+        s = machine.start(QEMU, board_name, kernel, disk, f'dostime={now:%Y%m%d%H%M%S}' + (' dostest=1' if test else ''))
+        wait(b'DOS for RISC-V', 25)
+        return
     load(disk, DADDR)
     load(kernel, KADDR)
-    cmd('pci enum')		# the kernel uses the PCIe set-up of U-Boot
+    if board['before']: cmd(board['before'])	# JH7110: the kernel uses the PCIe set-up of U-Boot
     now = datetime.datetime.now()
     cmd(f'setenv bootargs dostime={now:%Y%m%d%H%M%S}' + (' dostest=1' if test else ''))
     cmd(f'booti {KADDR:#x} {DADDR:#x}:{os.path.getsize(disk):x} ${{fdtcontroladdr}}', b'DOS for RISC-V', 25)
@@ -106,18 +128,19 @@ def format_nvme():
             out = cmd(f'nvme write {DADDR:#x} {first:#x} {n:#x}', t=60)
             if b'OK' not in out: sys.exit('*** nvme write failed')
             cmd(f'mw.b {DADDR:#x} 0 {n * 512:#x}; nvme read {DADDR:#x} {first:#x} {n:#x}', t=60)
-            if f'==> {zlib.crc32(data):08x}'.encode() not in cmd(f'crc32 {DADDR:#x} {n * 512:#x}', b'StarFive # '):
+            if f'==> {zlib.crc32(data):08x}'.encode() not in cmd(f'crc32 {DADDR:#x} {n * 512:#x}', PROMPT):
                 sys.exit('*** the disk has other data than was written')
     os.remove(img)
     cmd('nvme scan; nvme part; fatinfo nvme 0:1; ls nvme 0:1')
 
 to_prompt(40)
 if '--format-nvme' in args:
+    if board_name != 'jh7110' or QEMU: sys.exit('This board has no NVMe disk')
     format_nvme()
     sys.exit(0)
 boot()
-extra = {'--test-nvme': 'test_nvme', '--test-video': 'test_video', '--test-vesa': 'test_vesa',
-          '--test-sound': 'test_sound', '--install': 'install'}
+extra = {'--test-disk': 'test_disk', '--test-video': 'test_video', '--test-vesa': 'test_vesa',
+          '--test-sound': 'test_sound', '--test-usb': 'test_usb', '--install': 'install'}
 extra = [f for o, f in extra.items() if o in args]
 if not test and not extra: sys.exit(0)
 
@@ -155,12 +178,17 @@ def test_video(vesa=False):
     """compare what the HDMI capture device sees with what should be on the screen"""
     from PIL import Image
     def grab(name, seconds=1):
-        time.sleep(seconds)
-        png = f'build/screen-{name}.png'
-        subprocess.run(['board-tools/screenshot.sh', png], check=True, stdout=subprocess.DEVNULL)
+        time.sleep(0.3 if QEMU else seconds)
+        png = f'build/screen-{board_name}-{name}.png'
+        if QEMU:
+            if board_name == 'sg2000': check(machine.same_picture(png), f'every pixel of {name} is sent')
+            else: machine.screen(png)
+        else:
+            subprocess.run(['board-tools/screenshot.sh', png], check=True, stdout=subprocess.DEVNULL)
         im = Image.open(png).convert('RGB')	# stretched, and one line lower; take the middle of each pixel
         w, h = im.size
-        return lambda x, y: im.getpixel((int((x + 0.5) * w / 640), min(h - 1, int((y + 1.5) * h / 480))))
+        dy = 0.5 if QEMU else 1.5
+        return lambda x, y: im.getpixel((int((x + 0.5) * w / 640), min(h - 1, int((y + dy) * h / 480))))
     def near(im, x, y, want, what):
         got = im(x, y)
         check(all(abs(a - b) < 50 for a, b in zip(got, want)), f'{what}: {got}, not {want}')
@@ -183,7 +211,7 @@ def test_video(vesa=False):
             type_line('vidtest v ' + nr)
             out = wait(b'blank: ', 20) + wait(b'us each', 5)
             us = int(re.findall(rb'(\d+) us each', out)[-1])
-            check(16000 < us < 17400, f'mode {nr}: {us} us per picture')
+            check(16000 < us < (60000 if QEMU else 17400), f'mode {nr}: {us} us per picture')
             im = grab(nr, 2)			# the capture device needs a moment for a new signal
             top = 40 if h == '400' else 0		# in the middle of 640x480
             high = 480 - 2 * top
@@ -244,6 +272,46 @@ def test_sound():
     type_line('reboot')
     to_prompt(60)
 
+def test_usb():
+    """only with the model: keys and the mouse, and pulling out and plugging in while DOS runs"""
+    from PIL import Image
+    if not QEMU: sys.exit('--test-usb needs QEMU')
+    def keys(*names):		# QEMU keeps 16 key events and loses the rest, also when a key goes up
+        for n in names:
+            machine.monitor('sendkey ' + n)
+            time.sleep(0.12)
+    def picture(name):
+        check(machine.same_picture(f'build/screen-{board_name}-{name}.png'), f'every pixel of {name} is sent')
+        return Image.open(f'build/screen-{board_name}-{name}.png').convert('RGB').tobytes()
+    prompt(30)
+    dos('cls')
+    keys(*'echo', 'spc', *'usb', 'shift-1', 'ret')
+    check(b'\r\nusb!\r\n' in prompt(5), 'USB keyboard')
+    machine.monitor('device_del keyboard')
+    time.sleep(1)
+    machine.monitor(f'device_add {machine.USB[2]}')
+    time.sleep(1.5)
+    keys(*'echo', 'spc', *'again', 'ret')
+    check(b'\r\nagain\r\n' in prompt(5), 'USB keyboard, plugged in again')
+    machine.monitor('device_del screen')
+    dos('dir /b *.txt', 'README.TXT')			# DOS goes on without a screen
+    machine.monitor(f'device_add {machine.USB[1]}')
+    time.sleep(2)
+    keys(*'echo', 'spc', *'new', 'ret')
+    prompt(5)
+    old = picture('usb1')
+    machine.monitor('device_del hub')			# everything at once
+    time.sleep(0.5)
+    machine.monitor(*('device_add ' + u for u in machine.USB))
+    time.sleep(4)
+    # the cursor blinks
+    check(any(picture('usb2') == old or time.sleep(0.07) for _ in range(20)), 'the same picture after pulling out the hub')
+    check(len(set(old)) > 1, 'the picture is not empty')
+    keys(*'echo', 'spc', *'hub', 'ret')
+    check(b'\r\nhub\r\n' in prompt(5), 'USB keyboard after pulling out the hub')
+    type_line('reboot')
+    to_prompt(60)
+
 def install():
     out = subprocess.run(['mdir', '-/', '-b', '-i', disk, '::'], capture_output=True, text=True, check=True).stdout
     files = [f[3:] for f in out.split() if f.count('/') > 1 and f[-1] != '/']	# DIR/NAME or DIR/DIR/NAME
@@ -256,13 +324,16 @@ def install():
         dos(f'dir c:\\{d}')
     type_line('reboot')
     to_prompt(60)
-    cmd('pci enum; nvme scan')
+    if not board['crc']:
+        print('\nThis U-Boot has no crc32: the files are not checked')
+        return
+    cmd(board['scan'])
     for f in files:
         data = subprocess.run(['mtype', '-i', disk, f'::{f}'], capture_output=True, check=True).stdout
-        out = cmd(f'load nvme 0:1 {DADDR:#x} /{f}; crc32 {DADDR:#x} {len(data):#x}', t=20)
+        out = cmd(f'load {board["drive"]} {DADDR:#x} /{f}; crc32 {DADDR:#x} {len(data):#x}', t=20)
         check(f'{len(data)} bytes read'.encode() in out and f'==> {zlib.crc32(data):08x}'.encode() in out, f)
 
-def test_nvme():
+def test_disk():
     want = open('build/programs/COMMAND.COM', 'rb').read()
     prompt(30)
     dos('c:')
@@ -270,7 +341,8 @@ def test_nvme():
     dos('md t')
     dos('copy /y a:*.* t', 'COMMAND.COM', t=30)
     dos('cd t')
-    dos('nvmetest w', '\r\n0 failures', t=60)
+    size = ' 8' if QEMU else ''	# the model is slow
+    dos('nvmetest w' + size, '\r\n0 failures', t=60)
     dos('ren readme.txt kept.txt')
     dos('del crash.exe')
     dos('dir', 'KEPT', 'bytes free')
@@ -284,12 +356,17 @@ def test_nvme():
     check(b'\r\nSTILL THERE' not in log, 'crash.exe deleted')
     dos('c:')
     dos('cd \\t')
-    dos('nvmetest r', '\r\n0 failures', t=60)
+    dos('nvmetest r' + size, '\r\n0 failures', t=60)
     dos('libtest', '\r\n0 failures', t=30)	# a program from C:
     type_line('reboot')
     to_prompt(60)
-    cmd('pci enum; nvme scan')			# is it also right for another FAT driver?
-    out = cmd(f'load nvme 0:1 {DADDR:#x} /t/COMMAND.COM; crc32 {DADDR:#x} {len(want):#x}', t=20)
+    if QEMU:				# is it also right for another FAT driver?
+        check(machine.card_file('t/COMMAND.COM') == want, 'COMMAND.COM read by mtools')
+        check(machine.card_check(), 'fsck.fat')
+        return
+    if not board['crc']: return
+    cmd(board['scan'])
+    out = cmd(f'load {board["drive"]} {DADDR:#x} /t/COMMAND.COM; crc32 {DADDR:#x} {len(want):#x}', t=20)
     check(f'==> {zlib.crc32(want):08x}'.encode() in out, 'COMMAND.COM read by U-Boot')
 
 if extra:
@@ -306,7 +383,7 @@ dos('crash', 'illegal instruction')
 dos('echo %errorlevel%', '\r\n255\r\n')
 # Ctrl-C: with a handler that goes on the first time, and without one
 out = dos('ctrlc', 'handler called', 'got a after 1 Ctrl-C', keys=[
-    ('then a\r\n', '\x03a'), ('after 1 Ctrl-C\r\n', '\x03')])
+    ('then a\r\n', '\x03'), ('handler called\r\n', 'a'), ('after 1 Ctrl-C\r\n', '\x03')])
 check(b'FAIL' not in out, 'Ctrl-C ends the program')
 dos('ctrlc x', keys=[('press Ctrl-C\r\n', '\x03')])
 dos('echo %errorlevel%', '\r\n95\r\n')
@@ -351,7 +428,7 @@ for m in re.finditer(rb'SEC (\d+) ([0-9a-f]{1024}) (\d+)\r', out):
     n += 1
 total = int(re.search(rb'SEC END (\d+)', log)[1])
 check(n == total, f'{n} of {total} sectors received')
-after = os.path.splitext(disk)[0] + '-after.img'
+after = os.path.splitext(disk)[0] + (f'-{board_name}' if QEMU else '') + '-after.img'
 open(after, 'wb').write(image)
 print(f'\n{n} changed sectors')
 r = subprocess.run(['fsck.fat', '-n', after], capture_output=True, text=True)
