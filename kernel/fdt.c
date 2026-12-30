@@ -40,7 +40,7 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 	int depth = 0;
 	uint32_t acells = 2, scells = 1;	/* the defaults of the specification */
 	enum { OTHER, MEMORY, CHOSEN } node = OTHER;
-	int ethernet = 0;
+	int ethernet = 0;			/* the depth of the node of the network controller */
 
 	if (!f || be32(f) != 0xd00dfeed)
 		return -1;
@@ -58,8 +58,8 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 			if (++depth == 2)
 				node = starts(name, "memory@") ? MEMORY :
 				       eq(name, "chosen") ? CHOSEN : OTHER;
-			if (depth == 3)			/* in /soc */
-				ethernet = eq(name, ETHERNET_NODE);
+			if (depth <= 3)			/* in /soc or, on the Duo S, not */
+				ethernet = eq(name, ETHERNET_NODE) ? depth : 0;
 			p += (n + 4) & ~3ul;
 		} else if (tok == 2) {		/* end node */
 			depth--;
@@ -85,7 +85,7 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 				if (eq(name, "linux,initrd-end"))
 					bi->initrd_end = cell(p, len);
 			}
-			if (depth == 3 && ethernet && len == 6 &&
+			if (ethernet && depth == ethernet && len == 6 &&
 			    (eq(name, "local-mac-address") || (eq(name, "mac-address") && !bi->mac)))
 				bi->mac = p;
 			p += (len + 3) & ~3u;

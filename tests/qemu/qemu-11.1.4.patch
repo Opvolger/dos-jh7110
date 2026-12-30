@@ -1,10 +1,21 @@
+diff -ruN a/hw/net/meson.build b/hw/net/meson.build
+--- a/hw/net/meson.build
++++ b/hw/net/meson.build
+@@ -38,6 +38,7 @@
+ system_ss.add(when: 'CONFIG_FTGMAC100', if_true: files('ftgmac100.c'))
+ system_ss.add(when: 'CONFIG_SUNGEM', if_true: files('sungem.c'))
+ system_ss.add(when: 'CONFIG_NPCM7XX', if_true: files('npcm7xx_emc.c', 'npcm_gmac.c'))
++system_ss.add(when: 'CONFIG_DUOS', if_true: files('npcm_gmac.c'))
+ system_ss.add(when: 'CONFIG_NPCM8XX', if_true: files('npcm_pcs.c'))
+ 
+ system_ss.add(when: 'CONFIG_COLDFIRE', if_true: files('mcf_fec.c'))
 diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
 --- a/hw/riscv/duos.c
 +++ b/hw/riscv/duos.c
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,240 @@
 +/*
 + * A small part of the Milk-V Duo S (Sophgo SG2000), enough to test DOS for RISC-V:
-+ * one C906 core, 512 MB RAM, UART0, PLIC, CLINT, SD card, the DWC2 USB host and the reset.
++ * one C906 core, 512 MB RAM, UART0, PLIC, CLINT, SD card, the DWC2 USB host, network and the reset.
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later
 + */
@@ -20,6 +31,7 @@ diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
 +#include "hw/intc/riscv_aclint.h"
 +#include "hw/intc/sifive_plic.h"
 +#include "hw/misc/unimp.h"
++#include "hw/net/npcm_gmac.h"
 +#include "hw/riscv/boot.h"
 +#include "hw/riscv/machines-qom.h"
 +#include "hw/riscv/riscv_hart.h"
@@ -42,6 +54,7 @@ diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
 +#define PLIC_BASE   0x70000000
 +#define CLINT_BASE  0x74000000
 +#define UART_BASE   0x04140000
++#define NET_BASE    0x04070000
 +#define SD_BASE     0x04310000
 +#define USB_BASE    0x04340000
 +#define ROM_BASE    0x04400000
@@ -138,8 +151,8 @@ diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
 +    qemu_fdt_setprop_cell(fdt, "/soc/serial@4140000", "reg-shift", 2);
 +    qemu_fdt_setprop_cell(fdt, "/soc/serial@4140000", "reg-io-width", 4);
 +
-+    qemu_fdt_add_subnode(fdt, "/soc/ethernet@4070000");
-+    qemu_fdt_setprop(fdt, "/soc/ethernet@4070000", "local-mac-address", mac, 6);
++    qemu_fdt_add_subnode(fdt, "/ethernet@4070000");
++    qemu_fdt_setprop(fdt, "/ethernet@4070000", "local-mac-address", mac, 6);
 +
 +    qemu_fdt_add_subnode(fdt, "/chosen");
 +    qemu_fdt_setprop_string(fdt, "/chosen", "stdout-path", "/soc/serial@4140000");
@@ -194,6 +207,13 @@ diff -ruN a/hw/riscv/duos.c b/hw/riscv/duos.c
 +    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
 +    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, USB_BASE);
 +    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, qdev_get_gpio_in(plic, 30));
++
++    /* the same kind of controller; its PHY says 1000 Mbit/s, but the driver looks at the registers for 100 */
++    dev = qdev_new(TYPE_NPCM_GMAC);
++    qemu_configure_nic_device(dev, true, NULL);
++    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
++    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, NET_BASE);
++    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, qdev_get_gpio_in(plic, 31));
 +
 +    create_fdt(machine);
 +    riscv_boot_info_init(&info, &s->cpu);

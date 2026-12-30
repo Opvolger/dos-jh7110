@@ -12,6 +12,8 @@ for f in jh7110/usb hid; do
 	gcc $F -fno-builtin -DUSB_HOST_TEST -Ikernel -Ikernel/jh7110 -Ifreedos/kernel/kernel/riscv -c kernel/$f.c -o $O/${f##*/}.o
 done
 gcc $F -Wno-missing-field-initializers tests/usb.c $O/usb.o $O/hid.o -o $O/usb
+gcc $F -Ikernel -Ikernel/jh7110 -Ifreedos/kernel/kernel/riscv tests/mouse.c kernel/hid.c -o $O/mouse
+$O/mouse
 # seven at a time: context size, wrapper v0, interrupts [fault]
 { for csz in 32 64; do for v0 in 0 1; do for irq in 0 1; do echo $csz $v0 $irq; done; done; done
   for fault in 1 2 3 4 5 6 7 8 9 10 11; do echo 64 0 0 $fault; done; } |

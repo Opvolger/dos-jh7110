@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * Reports of USB keyboards and mice in the HID boot protocol, made into key presses with PC scan
- * codes and mouse movement. All keyboards act as one keyboard, and all mice as one mouse.
+ * Reports of USB keyboards (in the HID boot protocol) and mice, made into key presses with PC scan
+ * codes and mouse movement. In the boot protocol many mice are silent about their wheel, so the
+ * place of everything in a report comes from the report descriptor of the mouse. All keyboards act as one keyboard, and all mice as one mouse.
  */
 #include "usb.h"
 
@@ -11,7 +12,12 @@
 #define REPEAT_NEXT (50 * TIMER_MS)	/* with polling at 18.2 Hz: once per clock tick */
 
 static struct { uint8_t used, old[8]; } keyboard[MAX_HID];
-static struct { uint8_t used, buttons; } mouse[MAX_HID];
+/* where the values are in a report of a mouse, in bits; size 0: it is not there */
+struct field { uint16_t at; uint8_t size; };
+struct layout { uint8_t report; struct field button[3], x, y, wheel; };	/* report: first byte, or 0: none */
+static const struct layout boot_mouse = { 0, { { 0, 1 }, { 1, 1 }, { 2, 1 } }, { 8, 8 }, { 16, 8 }, { 24, 8 } };
+static struct layout next_mouse;		/* of the mouse that is being set up */
+static struct { uint8_t used, buttons; struct layout l; } mouse[MAX_HID];
 static uint8_t down[256];		/* per key: on how many keyboards is it down? */
 static int repeating;			/* HID key number, or 0 */
 static uint64_t repeat_at, last_time;
@@ -109,14 +115,97 @@ static int all_buttons(void)
 	return b;
 }
 
+/* HID 1.11, 6.2.2: a list of items, that say what the next bits of a report are */
+int hid_mouse_layout(const uint8_t *p, int len)
+{
+	struct layout l = { 0 };
+	const uint8_t *end = p + len;
+	unsigned page = 0, size = 0, count = 0, id = 0, at = 0, usage[16], usages = 0, first = 0;
+	struct { unsigned page, size, count, id; } saved = { 0 };
+
+	next_mouse = boot_mouse;
+	while (p < end) {
+		unsigned item = *p++, n = (item & 3) == 3 ? 4 : item & 3;
+		uint32_t v = 0;
+
+		if (item == 0xfe || p + n > end)	/* long items are not in use */
+			break;
+		for (unsigned i = 0; i < n; i++)
+			v |= (uint32_t)*p++ << 8 * i;
+		switch (item & 0xfc) {
+		case 0x04: page = v; break;
+		case 0x74: size = v; break;
+		case 0x94: count = v; break;
+		case 0x84:				/* the next report; its number is the first byte */
+			if (v != id)
+				id = v, at = 8;
+			break;
+		case 0xa4: saved.page = page, saved.size = size, saved.count = count, saved.id = id; break;
+		case 0xb4: page = saved.page, size = saved.size, count = saved.count, id = saved.id; break;
+		case 0x08:
+			if (usages < 16)
+				usage[usages++] = v;
+			break;
+		case 0x18: first = v; break;
+		case 0x28:
+			for (; first <= v && usages < 16; first++)
+				usage[usages++] = first;
+			break;
+		case 0x80:				/* input */
+			if (size > 32 || count > 512)
+				return 0;
+			for (unsigned i = 0; i < count && !(v & 1); i++) {
+				unsigned u = usages ? usage[i < usages ? i : usages - 1] : 0;
+				struct field f = { at + i * size, size }, *to = NULL;
+
+				if (page == 9 && u >= 1 && u <= 3)
+					to = &l.button[u - 1];
+				else if (page == 1 && v & 4)	/* relative: not a tablet */
+					to = u == 0x30 ? &l.x : u == 0x31 ? &l.y : u == 0x38 ? &l.wheel : NULL;
+				if (!to || to->size || !size)
+					continue;
+				if (!l.report && !l.x.size && !l.button[0].size)
+					l.report = id;
+				if (l.report == id)
+					*to = f;
+			}
+			at += size * count;
+			/* fall through */
+		case 0x90: case 0xb0: case 0xa0: case 0xc0:	/* output, feature, collection */
+			usages = first = 0;
+			break;
+		}
+	}
+	if (!l.x.size || !l.y.size || !l.button[0].size)
+		return 0;
+	next_mouse = l;
+	return 1;
+}
+
+static int field(const uint8_t *report, int len, struct field f)
+{
+	uint32_t v = 0;
+
+	if (!f.size || f.at + f.size > len * 8)
+		return 0;
+	for (int i = 0; i < f.size; i++)
+		v |= (uint32_t)(report[(f.at + i) / 8] >> (f.at + i) % 8 & 1) << i;
+	return f.size == 1 ? (int)v : (int32_t)(v << (32 - f.size)) >> (32 - f.size);
+}
+
 void hid_report(int kind, int id, const uint8_t *report, int len)
 {
 	if (kind == HID_KEYBOARD) {
 		keyboard_report(id, report, len);
 	} else if (kind == HID_MOUSE && len >= 3) {
-		mouse[id].buttons = report[0] & 7;
-		/* the 4th byte is not in the boot protocol, but it is the wheel on most mice */
-		mouse_event((int8_t)report[1], (int8_t)report[2], all_buttons(), len > 3 ? (int8_t)report[3] : 0);
+		const struct layout *l = &mouse[id].l;
+
+		if (l->report && report[0] != l->report)
+			return;
+		mouse[id].buttons = 0;
+		for (int i = 0; i < 3; i++)
+			mouse[id].buttons |= field(report, len, l->button[i]) << i;
+		mouse_event(field(report, len, l->x), field(report, len, l->y), all_buttons(), field(report, len, l->wheel));
 	}
 }
 
@@ -131,6 +220,7 @@ int hid_attach(int kind)
 		if (kind == HID_MOUSE && !mouse[i].used) {
 			mouse[i].buttons = 0;
 			mouse[i].used = 1;
+			mouse[i].l = next_mouse;
 			mouse_connected(1);
 			return i;
 		}

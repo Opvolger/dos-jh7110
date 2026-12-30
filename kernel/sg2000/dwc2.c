@@ -691,9 +691,15 @@ static int set_up(void)
 		}
 		for (i = 0; i < MAX_EP && d->ep[i].kind; i++) {
 			if (d->ep[i].kind == HID_KEYBOARD || d->ep[i].kind == HID_MOUSE) {
-				/* boot protocol; may be refused. A mouse reports only when something changes, a
-				   keyboard also every 128 ms, in case that a report was lost */
-				CONTROL(d, 0x21, 0x0b, 0, d->ep[i].interface, 0);
+				/* boot protocol, but not for a mouse that tells what is in its reports; may be refused.
+				   A mouse reports only when something changes, a keyboard also every 128 ms, in case
+				   that a report was lost */
+				configuration = 0;
+				if (d->ep[i].kind == HID_MOUSE) {
+					CONTROL(d, 0x81, 6, 0x2200, d->ep[i].interface, 255);
+					configuration = hid_mouse_layout(buf, ctl.result == OK ? ctl.len : 0);
+				}
+				CONTROL(d, 0x21, 0x0b, configuration, d->ep[i].interface, 0);
 				CONTROL(d, 0x21, 0x0a, d->ep[i].kind == HID_KEYBOARD ? 32 << 8 : 0, d->ep[i].interface, 0);
 				d->ep[i].hid = hid_attach(d->ep[i].kind);
 			} else if (d->ep[i].kind == KIND_DISPLAY && !screen.d) {

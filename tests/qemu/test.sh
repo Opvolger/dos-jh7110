@@ -13,7 +13,7 @@ one() {	# board, option
 	then echo "$1 $2: ok"; else echo "$1 $2: FAILED, see $log"; tail -3 $log; return 1; fi
 }
 pids=()
-for t in "virt --test" "k1 --test" "sg2000 --test" "sg2000 --test-disk" "sg2000 --test-usb" "sg2000 --test-vesa"; do
+for t in "virt --test" "k1 --test" "sg2000 --test" "sg2000 --test-disk" "sg2000 --test-usb" "sg2000 --test-vesa" "sg2000 --test-net"; do
 	one $t & pids+=($!)
 done
 fail=0

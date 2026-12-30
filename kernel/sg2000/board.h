@@ -14,4 +14,4 @@
 #define PLIC_WORDS 4
 /* video.c calls this for each line: the sound card wants a packet each millisecond */
 #define LONG_LOOP() do { void usb_sound_poll(void); usb_sound_poll(); } while (0)
-#define ETHERNET_NODE "ethernet@4070000"	/* in the device tree, below /soc */
+#define ETHERNET_NODE "ethernet@4070000"	/* in the device tree */

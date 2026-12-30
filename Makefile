@@ -33,7 +33,7 @@ PROG_LDFLAGS := -nostdlib -static-pie -Wl,--no-dynamic-linker,-z,norelro,--build
 	-Wl,--gc-sections,-s,-z,stack-size=0x10000,--hash-style=gnu
 PROGRAMS := build/programs/COMMAND.COM build/programs/TEST.EXE build/programs/CRASH.EXE \
 	build/programs/LIBTEST.EXE build/programs/CTRLC.EXE build/programs/REBOOT.COM build/programs/TESTPIPE.EXE \
-	build/programs/NVMETEST.EXE build/programs/VIDTEST.EXE build/programs/SNDTEST.EXE \
+	build/programs/NVMETEST.EXE build/programs/VIDTEST.EXE build/programs/SNDTEST.EXE build/programs/MOUSTEST.EXE \
 	build/programs/DHCP.EXE build/programs/PING.EXE build/programs/HTGET.EXE
 
 # COMMAND.COM is FreeCOM. Its messages are a "resource" at the end of the file, made by its own
@@ -104,6 +104,7 @@ $(eval $(call program,TESTPIPE.EXE,testpipe))
 $(eval $(call program,NVMETEST.EXE,nvmetest))
 $(eval $(call program,VIDTEST.EXE,vidtest))
 $(eval $(call program,SNDTEST.EXE,sndtest))
+$(eval $(call program,MOUSTEST.EXE,moustest))
 
 # Network programs: TCP/IP (lwIP) is a library in each of them, on the packet driver of the kernel
 LWIP := net/lwip/src

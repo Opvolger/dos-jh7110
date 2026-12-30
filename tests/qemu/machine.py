@@ -35,6 +35,7 @@ def start(qemu, board, kernel, disk, args):
     elif board == 'sg2000':
         if first: make_card()
         cmd += ['-M', 'duos', '-drive', f'if=sd,format=raw,file={D}card.img']
+        cmd += ['-nic', 'user,id=net0']
         for u in USB: cmd += ['-device', u]
     else:
         sys.exit(f'no model of {board}')

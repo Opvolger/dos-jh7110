@@ -12,6 +12,7 @@ image (build/disk-after.img) and check that with fsck.fat and mtools. Ends at th
 --test-disk: write files to C:, reboot, check them in DOS and in U-Boot.
 --test-video, --test-vesa: check the HDMI picture with the capture device.
 --test-usb: keyboard, screen and hub, also plugging in and out (only with QEMU).
+--test-net: get an address and a file from this computer (only with QEMU).
 --test-sound: record the HDMI sound with the capture device and check the tones of SNDTEST.EXE."""
 import datetime, os, re, socket, subprocess, sys, time, zlib
 import serial
@@ -140,7 +141,7 @@ if '--format-nvme' in args:
     sys.exit(0)
 boot()
 extra = {'--test-disk': 'test_disk', '--test-video': 'test_video', '--test-vesa': 'test_vesa',
-          '--test-sound': 'test_sound', '--test-usb': 'test_usb', '--install': 'install'}
+          '--test-sound': 'test_sound', '--test-usb': 'test_usb', '--test-net': 'test_net', '--install': 'install'}
 extra = [f for o, f in extra.items() if o in args]
 if not test and not extra: sys.exit(0)
 
@@ -293,6 +294,15 @@ def test_usb():
     time.sleep(1.5)
     keys(*'echo', 'spc', *'again', 'ret')
     check(b'\r\nagain\r\n' in prompt(5), 'USB keyboard, plugged in again')
+    type_line('moustest')
+    wait(b'ends this', 5)
+    time.sleep(0.3)
+    machine.monitor('mouse_move 30 -20 0', 'mouse_button 1', 'mouse_button 0', 'mouse_move 0 0 1', 'mouse_move 0 0 1', 'mouse_move 0 0 -1')
+    time.sleep(0.5)
+    s.write(b' ')
+    out = prompt(5)
+    check(re.search(rb'x 30 y -20 ', out) and b'left' in out, 'USB mouse')
+    check(re.search(rb'wheel -?1 ', out), 'the wheel of the mouse')
     machine.monitor('device_del screen')
     dos('dir /b *.txt', 'README.TXT')			# DOS goes on without a screen
     machine.monitor(f'device_add {machine.USB[1]}')
@@ -311,6 +321,34 @@ def test_usb():
     check(b'\r\nhub\r\n' in prompt(5), 'USB keyboard after pulling out the hub')
     type_line('reboot')
     to_prompt(60)
+
+def test_net():
+    """only with the model: its network is 10.0.2.x, and 10.0.2.2 is this computer"""
+    import functools, http.server, tempfile, threading
+    if not QEMU: sys.exit('--test-net needs QEMU')
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+    data = os.urandom(3000001)
+    with tempfile.TemporaryDirectory() as d:
+        open(d + '/net.bin', 'wb').write(data)
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=d))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        prompt(30)
+        dos('dhcp', '100 Mbit/s', '10.0.2.15', t=30)
+        dos('ping 10.0.2.2', '4 sent, 4 received', t=30)
+        dos('ping -l 1472 -n 2 10.0.2.2', '2 sent, 2 received', t=30)
+        dos(f'htget http://10.0.2.2:{server.server_port}/net.bin c:\\net.bin', '3000001 bytes', t=60)
+        machine.monitor('set_link net0 off')
+        time.sleep(1.5)
+        dos('dhcp', 'cable is not connected', t=30)
+        machine.monitor('set_link net0 on')
+        time.sleep(1.5)
+        dos('ping 10.0.2.2', '4 sent, 4 received', t=30)
+        server.shutdown()
+    type_line('reboot')
+    to_prompt(60)
+    got = subprocess.run(['mcopy', '-n', '-i', f'{machine.D}card.img@@{machine.START * 512}', '::NET.BIN', '-'], capture_output=True).stdout
+    check(got == data, 'the file from the network')
 
 def install():
     out = subprocess.run(['mdir', '-/', '-b', '-i', disk, '::'], capture_output=True, text=True, check=True).stdout

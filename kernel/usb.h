@@ -15,6 +15,7 @@ void usb_stop(void);			/* before a restart */
 
 /* hid.c, for usb.c */
 enum { HID_NONE, HID_KEYBOARD, HID_MOUSE };
+int hid_mouse_layout(const uint8_t *descriptor, int len);	/* before hid_attach; returns 0 for the boot protocol */
 int hid_attach(int kind);		/* returns a number for the two below, or -1 */
 void hid_report(int kind, int id, const uint8_t *report, int len);
 void hid_detach(int kind, int id);	/* releases what was held down */

@@ -199,7 +199,12 @@ static int request(struct fake *f, uint8_t *s, uint8_t *d)
 					b[0] = st; b[1] = st >> 8; b[2] = p->change; l = 4; }
 				else return -1; }
 		} else { CHECK(x == 0);
-			if (rt_ == 0x21 && rq == 0xb) { CHECK(v == 0); f->protocol = 1; }
+			if (rt_ == 0x21 && rq == 0xb) { CHECK(v == (f->type == MOUSE)); f->protocol = 1; }
+			else if (rt_ == 0x81 && rq == 6 && f->type == MOUSE) {	/* what is in a report: 3 buttons, X, Y, wheel */
+				static const uint8_t what[] = { 5, 1, 9, 2, 0xa1, 1, 9, 1, 0xa1, 0, 5, 9, 0x19, 1, 0x29, 3, 0x15, 0, 0x25, 1, 0x95, 3, 0x75, 1,
+					0x81, 2, 0x95, 1, 0x75, 5, 0x81, 1, 5, 1, 9, 0x30, 9, 0x31, 9, 0x38, 0x15, 0x81, 0x25, 0x7f, 0x75, 8, 0x95, 3, 0x81, 6, 0xc0, 0xc0 };
+				CHECK(v == 0x2200); memcpy(b, what, l = sizeof what);
+			}
 			else if (rt_ == 0x21 && rq == 0xa) { if (f->stall_idle) return -1; }
 			else if (rt_ == 0x21 && rq == 9) { CHECK(v == 0x200 && n == 1 && f->type == KBD); f->leds = d[0]; return 1; }
 			else return -1; } }
