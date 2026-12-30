@@ -757,3 +757,6 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   of `SNDTEST`. It needed a hub with its own power supply; without it the card and the keyboard stopped answering, also in Linux.
   The USB driver now sets up a device again when it stops answering, and switches the 5 V off for a moment at the start.
 - **2026-12-30:** The version with sound is on the SD card of the Duo S; it starts by itself, 6.0 s after power on. Next: the user plays with sound.
+- **2026-12-30:** The user heard crackling in Doom and Quake II on the Duo S. Measured in the Doom demo: 3236 of about 24400 packets for the sound card
+  were not sent in time, nearly all while the kernel converts a picture (`show_picture`), some while it reads the SD card. These loops now
+  send packets too (`LONG_LOOP` in `board.h`): 40 lost, at the start and when the size of the picture changes. Doom: 70.7 pictures/s with sound.

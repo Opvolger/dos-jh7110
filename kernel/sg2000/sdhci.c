@@ -30,6 +30,7 @@ static int wait_int(uint32_t bits, unsigned ms)
 		}
 		if (csr_read(time) - t > ms * TIMER_MS)
 			return -1;
+		usb_sound_poll();
 	}
 }
 
@@ -47,7 +48,7 @@ static int command(int nr, uint32_t arg, int flags, uint32_t mode)
 {
 	uint32_t busy = flags & DATA || (flags & 3) == 3 ? 3 : 1;
 
-	for (uint64_t t = csr_read(time); REG32(SD + 0x24) & busy;)
+	for (uint64_t t = csr_read(time); REG32(SD + 0x24) & busy; usb_sound_poll())
 		if (csr_read(time) - t > 1000 * TIMER_MS) {
 			recover();
 			return -1;

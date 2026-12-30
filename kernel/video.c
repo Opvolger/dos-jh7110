@@ -16,6 +16,9 @@ static const struct mode modes[] = {
 	{ 0x112, 640, 480, 32 }, { 0x115, 800, 600, 32 }, { 0x118, 1024, 768, 32 }, { 0x152, 1280, 720, 32 },
 	{ 0x11b, 1280, 1024, 32 },
 };
+#ifndef LONG_LOOP
+#define LONG_LOOP()			/* for a board that must do something each millisecond */
+#endif
 enum { MODES = sizeof(modes) / sizeof(*modes) };
 static const struct mode *volatile mode;	/* NULL: text */
 static int by_itself;				/* the clock interrupt shows the picture: the program does not */
@@ -166,6 +169,7 @@ static void show_picture(int wait)
 	}
 	line = display.fb + (display.h - (m->w == 320 ? 2 : 1) * m->h) / 2 * (display.w / 2);
 	for (int y = 0; y < m->h; y++) {
+		LONG_LOOP();
 		const uint8_t *s = picture + y * m->w;
 
 		if (m->w == 320) {		/* twice the size */

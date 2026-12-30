@@ -315,8 +315,8 @@ void usb_sound_poll(void)
 	if (++sound.tenth == 10)
 		sound.tenth = 0, n = 45;
 	if (!sound_packet(packet, n)) {
-		debug("sound stops, %d times late\n", (int)sound.missed);
 		sound_off();
+		debug("sound stops, %d times late\n", (int)sound.missed);
 		return;
 	}
 	cache_clean(packet, sizeof(packet));

@@ -179,8 +179,11 @@ void display_update(int y, int lines)
 /* the display may have anything in its memory */
 static void send_all(void)
 {
-	for (int i = 0; i < display.w * display.h; i++)
+	for (int i = 0; i < display.w * display.h; i++) {
+		if (!(i & 1023))
+			usb_sound_poll();
 		sent[i] = ~memory[i];
+	}
 	display_update(0, display.h);
 }
 
