@@ -236,6 +236,11 @@ testsound: all			## test the HDMI sound with the capture device
 	python3 -I board-tools/run.py --test-sound $(K)/kernel.img build/disk.img
 installdos: $(K)/kernel.img build/boot.img	## put DOS on drive C:, so that the board starts it without this computer
 	python3 -I board-tools/run.py --install $^
+sdfiles: $(K)/kernel.img build/disk.img	## BOARD=sg2000: the files to start DOS from an SD card, see docs/milkv-duo-s.md
+	mkdir -p $(K)/sdcard/DOS
+	cp $(K)/kernel.img $(K)/sdcard/DOS/KERNEL.IMG
+	cp build/disk.img $(K)/sdcard/DOS/DISK.IMG
+	@echo "Copy the directory $(K)/sdcard/DOS to the first partition of the card"
 build/boot.img: board-tools/mkdisk.sh board-tools/mkscript.py board-tools/boot.txt $(K)/kernel.img build/disk.img
 	python3 -I board-tools/mkscript.py board-tools/boot.txt build/BOOT.SCR
 	board-tools/mkdisk.sh $@ 16384 16
@@ -247,5 +252,5 @@ clean:				## remove build/
 	rm -rf build
 help:
 	@grep -hE '^[a-z0-9 ]+:.*##' Makefile | sed 's/:.*##/:/'
-.PHONY: all games testgames run test test16 test32 testdisk testnvme testvideo testvesa testsound testhost testqemu formatnvme installdos installdoom installquake installquake2 clean help
+.PHONY: all games testgames run test test16 test32 testdisk testnvme testvideo testvesa testsound testhost testqemu sdfiles formatnvme installdos installdoom installquake installquake2 clean help
 -include $(FC_OBJ:.o=.d) $(DOOM_OBJ:.o=.d) $(QUAKE_OBJ:.o=.d) $(Q2_OBJ:.o=.d) $(LIB_OBJ:.o=.d) $(NET_OBJ:.o=.d) $(wildcard build/net/*.d) $(wildcard build/programs/*.d) $(OBJ:.o=.d) $(FD_OBJ:.o=.d)

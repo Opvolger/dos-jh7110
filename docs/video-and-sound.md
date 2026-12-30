@@ -1,7 +1,7 @@
 # Video and sound on the VisionFive 2 Lite: design
 
-Status: design from before the drivers were written. Both now work on the board: `kernel/video.c` and
-`kernel/sound.c`. What had to be added for sound is in *Found on the board* in section 7.
+Status: design from before the drivers were written. Both now work on the board: `kernel/jh7110/hdmi.c` (the picture for programs: `kernel/video.c`) and
+`kernel/jh7110/sound.c`. What had to be added for sound is in *Found on the board* in section 7.
 
 Labels used below:
 
@@ -24,7 +24,7 @@ Sources (short names):
 - **Video:** bring HDMI up ourselves in a new `kernel/video.c`. One fixed mode, 640x480 at 60 Hz, 32 bits per
   pixel, no EDID. Text is drawn from the existing `cells[25][80]`; the serial terminal keeps working. The
   fallback mode is 1280x720.
-- **Sound:** HDMI is the only sound output of the Lite. New `kernel/sound.c`: I2S transmitter 0 fed by a DMA ring,
+- **Sound:** HDMI is the only sound output of the Lite. New `kernel/jh7110/sound.c`: I2S transmitter 0 fed by a DMA ring,
   48 kHz, 16 bit, stereo. Start only when the picture works, because sound travels inside the picture signal.
 - **Do not** try to use U-Boot's screen (there is none) or the PWM-DAC (its pins go to the WiFi module on the Lite).
 
@@ -76,7 +76,7 @@ Base addresses [V] `L74/arch/riscv/boot/dts/starfive/jh7110.dtsi`:
 | VOUTCRG | `0x295C0000` | 1349 |
 
 Clock registers: bit 31 = on, bits 24-29 = input select, low bits = divider. The register is at `4 * index`
-(`clk-starfive-jh71x0.h`, `dt-bindings/clock/starfive,jh7110-crg.h`). `kernel/sbi.c` already works this way for the watchdog.
+(`clk-starfive-jh71x0.h`, `dt-bindings/clock/starfive,jh7110-crg.h`). `kernel/jh7110/board.c` already works this way for the watchdog.
 
 ### Step 1: power, clocks, resets
 

@@ -412,7 +412,7 @@ static int vesa(struct sigregs *r, int al)
 	return 0;
 }
 
-/* the network driver, kernel/net.c. passt wants the length of 4 bytes, high byte first, before each frame */
+/* the network driver, kernel/jh7110/net.c. passt wants the length of 4 bytes, high byte first, before each frame */
 static int net_fd = -1;
 
 static void net_open(const char *name)

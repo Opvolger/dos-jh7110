@@ -4,7 +4,7 @@
 DHCP.EXE, PING.EXE, HTGET.EXE     net/*.c
 lwIP (TCP/IP, a library in each program)   net/lwip (submodule, not changed), net/port/
         | INT 60h: whole Ethernet frames
-kernel/net.c     Ethernet controller 0 and its PHY
+kernel/jh7110/net.c     Ethernet controller 0 and its PHY
 ```
 
 As in the days of DOS, the kernel has only a "packet driver", and TCP/IP is a part of each program. So the board
@@ -55,7 +55,7 @@ Both start the network only when a game with others needs it, so one player does
 ## Tests without the board
 
 `games/test/dosrun -r -n socket` connects INT 60h to [passt](https://passt.top), which gives a program a real network
-without administrator rights. So everything except `kernel/net.c` can be tried on a PC:
+without administrator rights. So everything except `kernel/jh7110/net.c` can be tried on a PC:
 
 ```bash
 passt -f -s /tmp/net &

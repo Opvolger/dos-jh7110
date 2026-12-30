@@ -1,7 +1,16 @@
-# DOS for RISC-V on the JH7110 (VisionFive 2 Lite)
+# DOS for RISC-V
 
 FreeDOS, ported to RISC-V, runs on the bare metal of a StarFive VisionFive 2 Lite: HDMI picture and sound,
 USB keyboard and mouse, an NVMe disk as drive C:, Doom, Quake and Quake II. No Linux and no x86 emulator are involved.
+
+Support for more boards is being made on the branch `dos-riscv`:
+
+| Board | `make BOARD=` | State |
+| --- | --- | --- |
+| StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | works; the split into boards has not run on it yet |
+| Milk-V Duo S (SG2000) | `sg2000` | screen over USB (DisplayLink), keyboard, mouse, SD card. **Only tested in QEMU**; `docs/milkv-duo-s.md` |
+| Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
+| QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
 **Want to try it? See [Try it yourself](#try-it-yourself).** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
 and the diary of the project. Most of the work was done by Claude Code, with the owner of the board.
@@ -16,6 +25,9 @@ Run DOS natively, on the bare metal of a StarFive JH7110 board: a RISC-V port of
 screen, sound, keyboard, mouse and disk of the board, good enough to play Doom, Doom II, Quake and Quake II. No Linux and
 **no x86 emulator** (decided by the user). DOS programs are RISC-V programs that we compile ourselves;
 existing x86 programs do not run.
+
+Since 2026-12-30 also on other RISC-V boards (asked by the user): one source for all, the same programs, and for each board a
+directory with its drivers.
 
 ## Current status
 
@@ -35,6 +47,8 @@ existing x86 programs do not run.
 | Step 10: Quake II | ✅ | with sound and films, 320x240 to 1280x1024; `-timedemo demo1`: 48 pictures/s at 640x480, 23 at 1024x768. No music yet |
 | Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board joins a server on a PC (59 pictures/s, ping 16 ms); Quake and Quake II on the board are the server for a player on a PC. Doom: not yet |
 | Step 12: system information, like `neofetch` | ⬜ | not started; shows the RISC-V CPU and the board |
+| Step 13: several boards, Milk-V Duo S | 🔶 | prepared without the board: all tests pass in QEMU with our own model of it. Next: *First evening with the boards* |
+| Step 14: Milk-V Jupiter | 🔶 | `make test` passes in QEMU; only serial port and RAM disk |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
@@ -386,6 +400,31 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [ ] Board, DOS version, shell, uptime, memory (8 GB), screen mode, size and free space of C:, network address
    - [ ] On the disk image, and a picture of it in this file
 
+13. [ ] Several boards, and the Milk-V Duo S with an old DisplayLink adapter (see `docs/milkv-duo-s.md`).
+   - [x] `kernel/<board>/` for each board, `make BOARD=...`
+   - [x] A model of the Duo S for QEMU, `make testqemu`
+   - [x] Drivers: USB host (DWC2) with hubs and hot plug, DisplayLink, SD card; tested on the model
+   - [ ] VisionFive: `make test`, `testvideo`, `testsound`, `testnvme` with the split kernel
+   - [ ] Duo S: the steps of *First time on the board* in the document
+   - [ ] Sound with a USB sound card (the user may have one)
+   - [ ] Merge into `main`; then perhaps another name for the repository
+14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
+   - [x] Kernel with serial port, timer and RAM disk; tested on a model
+   - [ ] Start it on the board
+   - [ ] USB, screen, disk, in that order
+
+### First evening with the boards
+
+1. **VisionFive** (cable and power plug as always): `make test`, then `make testvideo testsound testnvme`, then a game. Nothing should
+   have changed. If something fails, `git switch main` is the old state. `make installdos` only after that.
+2. **Duo S:** needed are the serial cable, a card that starts U-Boot, a hub **with its own power supply**, the
+   DisplayLink adapter (`lsusb` on the PC first: `17e9:....`, USB 2.0) and a keyboard. Follow *First time on the board* in
+   `docs/milkv-duo-s.md`.
+3. **Jupiter,** if there is time: `make BOARD=k1 run`.
+
+Assumptions made while the user was away: the Duo S has an SD card (not eMMC), is started in the RISC-V position of its switch, and is
+reached with the same serial adapter as the VisionFive (`SERIAL_PORT` chooses another one).
+
 ### Sources of the drivers
 
 Network: registers from Linux (`dwmac4`, `motorcomm`); github.com/lwip-tcpip/lwip (BSD).
@@ -393,6 +432,8 @@ HDMI: registers from `~/code/linux-drm-jh7110` (see `docs/video-and-sound.md`). 
 specifications, with the order of U-Boot's `xhci.c` (GPL-2.0+). Doom: github.com/ozkl/doomgeneric (GPL-2.0).
 Quake: github.com/erysdren/quakegeneric, and the sound mixer from github.com/id-Software/Quake (both GPL-2.0-or-later).
 Quake II: github.com/ozkl/quake2generic (GPL-2.0-or-later).
+Duo S: the order of the USB start from U-Boot's `dwc2.c` (GPL-2.0+); the commands of DisplayLink from the `udl` driver of Linux
+(GPL-2.0-only, so the kernel for this board is GPL-2.0-only).
 
 **License:** copying GPL-2.0-only code from Linux makes the combined kernel GPL-2.0-only, instead of
 the GPL-2.0-or-later under *Design*.
@@ -400,7 +441,11 @@ the GPL-2.0-or-later under *Design*.
 ## Design
 
 - **Boot:** OpenSBI and U-Boot from the SPI flash stay as they are. Our kernel has a Linux `Image`
-  header and is started with `booti` at `0x40200000`, in S-mode, on one hart, paging off.
+  header and is started with `booti` at `0x40200000` (each board has its own `KERNEL_BASE`), in S-mode, on one hart, paging off.
+- **Boards:** `kernel/` is the same for all boards. `kernel/<board>/board.h` has the addresses, `board.mk` the load address and
+  the devices that have no driver yet (they get the empty one of `kernel/stub/`), `board.c` the reset and the interrupts. The
+  drivers fill in the functions of `kernel/kernel.h`: `display_*`, `storage_*`, `usb_*`, `sound_*`, `net_*`. Programs
+  and the disk image do not know the board.
 - **Programs run in U-mode with paging off.** An `ecall` from S-mode goes to OpenSBI, so programs
   must be in U-mode for `ecall` to reach DOS. Without paging they can still access all memory and
   devices, as on a PC. A program that crashes is ended with exit code 255.
@@ -430,7 +475,7 @@ the GPL-2.0-or-later under *Design*.
   moves with relative codes, so the terminal may have more than 25 lines. `INT 16h` turns the escape
   codes of arrow and function keys into scan codes. Bytes from the UART arrive by interrupt in a
   4 KB buffer, so typing ahead works.
-- **HDMI** (`kernel/video.c`): 640x480 for text, other signals for the VESA modes; the font is from the kbd package (`kernel/font.c`). The
+- **HDMI** (`kernel/video.c`, `kernel/jh7110/hdmi.c`): 640x480 for text, other signals for the VESA modes; the font is from the kbd package (`kernel/font.c`). The
   display does not see the CPU cache, so the kernel writes through the uncached copy of the RAM
   (address + `0x400000000`). Text is drawn at most 50 times per second: the serial port and the
   programs do not wait for it.
@@ -452,16 +497,16 @@ the GPL-2.0-or-later under *Design*.
 - **Keyboard** (`kernel/keyboard.c`): serial and USB keys go to the same `INT 16h`. New calls for games:
   AH=F0h gives the next key event (bits 0-7 scan code, bit 8 extended, bit 9 released, 0 = none) and AH=F2h
   tells if a key is down. A key from the serial terminal counts as released after 0.1 s.
-- **USB** (`kernel/usb.c`, `kernel/hid.c`): xHCI, hubs, hot plug, boot protocol. After the start nothing
+- **USB** (`kernel/jh7110/usb.c`, `kernel/hid.c`): xHCI, hubs, hot plug, boot protocol. After the start nothing
   waits: small state machines run from interrupt 100 and from the clock tick.
 - **Mouse** (`kernel/mouse.c`): `INT 33h` functions 0 to 8, 0Bh, 0Fh, 21h, 24h; a cursor in text mode only.
-- **Sound** (`kernel/sound.c`): a DMA ring of 16 x 20 ms that never stops. `INT 66h`: AH=00h present (AX = 0100h),
+- **Sound** (`kernel/jh7110/sound.c`): a DMA ring of 16 x 20 ms that never stops. `INT 66h`: AH=00h present (AX = 0100h),
   01h open (BX = rate, CL = 8 or 16 bits, CH = channels), 02h write CX frames from DX (AX = how many fitted,
   never waits), 03h frames still to play, 04h stop, 05h tone (BX Hz, CX ms). Mixing is for the program.
 - **Time:** `INT 1Ah` AH=F0h returns microseconds (new), `INT 15h` AH=86h waits.
 - **Drives** (`kernel/disk.c`): A: is the RAM disk. Each GPT partition of the NVMe disk with a name
   that starts with `DOS` is a drive, from C:. Other partitions are never touched. There is no B:.
-- **NVMe** (`kernel/nvme.c`, written from the NVMe specification): one command at a time, polled.
+- **NVMe** (`kernel/jh7110/nvme.c`, written from the NVMe specification): one command at a time, polled.
   Writes use FUA, so they are on the disk when DOS goes on and the power may go off. The kernel
   uses the PCIe set-up of U-Boot, so `pci enum` must run before `booti` (`run.py` does it). It
   checks the PCIe clocks and resets first, because access without them hangs the CPU.
@@ -485,8 +530,13 @@ the GPL-2.0-or-later under *Design*.
 ```text
 Makefile          make / make run / make test / make clean (make help)
 kernel/           our kernel: entry.S (boot, traps, U-mode), trap.c (INT entry, interrupts), bios.c (screen),
-                  keyboard.c, mouse.c, usb.c and hid.c, video.c and font.c (HDMI), sound.c, net.c,
-                  console.c (UART), sbi.c, fdt.c, disk.c (drives), nvme.c, ramdisk.c
+                  keyboard.c, mouse.c, hid.c, video.c and font.c, console.c (UART), sbi.c, fdt.c,
+                  disk.c (drives), ramdisk.c
+kernel/jh7110/    VisionFive 2 Lite: board.c, hdmi.c, sound.c, usb.c, nvme.c, net.c
+kernel/sg2000/    Milk-V Duo S: board.c, dwc2.c (USB), dlink.c (DisplayLink screen), sdhci.c (SD card)
+kernel/k1/        Milk-V Jupiter: only board.c
+kernel/virt/      the "virt" machine of QEMU
+kernel/stub/      empty drivers
 docs/             designs of the drivers
 net/              network programs; port/ connects lwIP to INT 60h
 net/lwip          submodule: github.com/lwip-tcpip/lwip, version 2.2.1, not changed
@@ -497,12 +547,13 @@ games/quakegeneric submodule: github.com/Opvolger/quakegeneric, branch riscv-sup
 games/quake2generic submodule: github.com/Opvolger/quake2generic, branch riscv-support
 games/test/       runs DOOM.EXE, QUAKE.EXE and QUAKE2.EXE on the build machine (RISC-V user emulation) and compares every picture of Doom
 tests/            host tests of the keyboard and USB code
+tests/qemu/       models of the Duo S and the Jupiter for QEMU (a patch), and the tests with them
 disk/             files that are put on the RAM disk
 lib/              start-up code and C library for programs
 programs/         reboot.c, and test programs: test.c (DOS), libtest.c (C library), ctrlc.c, testpipe.c,
                   crash.c, nvmetest.c, vidtest.c, sndtest.c
 board-tools/      power, serial, U-Boot and HDMI capture tools
-build/ logs/      not in git
+build/ logs/      not in git; the kernel is build/<board>/kernel.img
 ```
 
 **The forks:** RISC-V changes to FreeDOS go on branch `riscv-support`. Remotes in the submodules:
@@ -538,6 +589,11 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make testsound`: records the HDMI sound and checks the tones of `SNDTEST.EXE`.
 - `make testhost`: keyboard and USB code on the build machine, without the board. `make testgames`: all
   demos of Doom and Doom II there; up to 2 pictures per demo differ from a normal PC build (accepted, <1%).
+- `make testqemu`: the kernels for `virt`, the Duo S and the Jupiter in QEMU, about 1.5 minutes. Run `tests/qemu/build.sh` once before
+  (2 minutes, about 1 GB): it downloads QEMU 11.1.4 and adds our models. `make clean` removes it too. The model of the Duo S
+  reports what the real USB controller and DisplayLink adapter would not accept.
+- `make BOARD=sg2000 ...`: `run`, `test`, `testdisk` (= `testnvme`), `sdfiles`. `board-tools/boards.py` has the prompt and the
+  addresses of each board.
 - `make installdos`: puts `BOOT.SCR`, the kernel and the RAM disk in `C:\BOOT`. `bootflow scan`, the normal
   boot command of U-Boot, finds and runs the script; U-Boot itself is not changed. **Run it again after
   each change of the kernel or the programs**, else a cold start gives the old version.
@@ -571,7 +627,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - NVMe: 477 GB, PCI `1ed0:2283`; one 8 GB FAT32 partition `DOS`, the rest is free. **May be wiped.**
 - USB: XHCI, with a keyboard and mouse connected (behind two hubs).
 - **Reboot:** SBI SRST hangs (`pmic_ops: cannot read pmic power register`). The kernel uses the
-  JH7110 watchdog instead (`kernel/sbi.c`), which works.
+  JH7110 watchdog instead (`kernel/jh7110/board.c`), which works.
 - Without a network cable U-Boot says `EQOS_DMA_MODE_SWR stuck`: no clock from the PHY, not a fault.
 - `booti` prints two `reserving fdt memory region failed` errors; harmless so far.
 
@@ -579,7 +635,8 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 
 - The capture device shows the picture one line lower than it is in memory; not known if the kernel
   or the device does that. The capture device also stretches 4:3 to 16:9.
-- Not tested in QEMU: `qemu-system-riscv64` is not installed. The kernel is JH7110 only.
+- The models of the Duo S and the Jupiter are made from the same sources as the drivers, by the same author. A test in QEMU
+  finds mistakes in the code, not mistakes in what we think the hardware does.
 
 ## Progress log
 
@@ -677,3 +734,12 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** Next: the open points of step 11. For Doom: doomgeneric has only the headers of the network code of
   Chocolate Doom (`net_*.h`), the `.c` files must come from there, with a module on `net/port/dosudp.h`.
 - **2026-12-30:** After 62 s without power the board is at the DOS prompt in 16 s and has a network.
+- **2026-12-30:** Step 13, on the branch `dos-riscv`, without any board (the user was away): the kernel is split in a common part and
+  a part for each board. For the VisionFive the functions and their sizes stayed the same, but it has not run there yet.
+- **2026-12-30:** Milk-V Duo S: drivers for the DWC2 USB controller, a DisplayLink adapter and the SD card, on a model in QEMU. All
+  tests pass there, and Doom plays its demo with a picture. The model found two mistakes that would have been
+  hard to see on the board: a screen that was plugged in again stayed black, and one pair of pixels after each unchanged part was
+  not compared, so single pixels were missing. `testvideo` now compares every pixel with the memory of the kernel.
+- **2026-12-30:** `make testhost` said `ALL OK` while its keyboard test did not compile, already before this step: a failure
+  before `&&` does not stop a script with `set -e`. Repaired; it passes.
+- **2026-12-30:** Step 14: a kernel for the Milk-V Jupiter with serial port and RAM disk passes `make test` on a small model.
