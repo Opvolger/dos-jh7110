@@ -22,6 +22,8 @@
 #define MEMP_NUM_PBUF 64
 #define MEMP_NUM_TCP_SEG 256
 #define MEMP_NUM_UDP_PCB 24
+#define ARP_QUEUEING 1			/* keep all packets that wait for an answer to ARP, not only the last */
+#define MEMP_NUM_ARP_QUEUE 64
 
 #define TCP_MSS 1460
 #define LWIP_WND_SCALE 1

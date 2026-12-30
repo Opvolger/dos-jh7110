@@ -33,7 +33,7 @@ existing x86 programs do not run.
 | Step 8: Doom and Doom II | ✅ | Doom runs on the board with picture and sound: `-timedemo demo1` gives 282 pictures/s with sound, Doom II 250. Playable with keys over serial |
 | Step 9: Quake | ✅ | with sound, 320x240 to 1280x1024; `-timedemo demo1`: 65 pictures/s at 640x480, 28 at 1024x768. The controls are not tried on the board yet |
 | Step 10: Quake II | ✅ | with sound and films, 320x240 to 1280x1024; `-timedemo demo1`: 48 pictures/s at 640x480, 23 at 1024x768. No music yet |
-| Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board plays on a server on a PC (59 pictures/s, ping 16 ms). Quake: only tried on the PC. Doom: not yet |
+| Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board joins a server on a PC (59 pictures/s, ping 16 ms); Quake and Quake II on the board are the server for a player on a PC. Doom: not yet |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
 ## Try it yourself
@@ -371,7 +371,9 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] TCP/IP: lwIP in the programs; `DHCP.EXE`, `PING.EXE`, `HTGET.EXE`
    - [x] Quake II against other computers, over UDP: the board joins a Yamagi Quake II server on a PC
    - [x] Quake over UDP, tried between two and three copies on the PC
-   - [ ] On the board: Quake with others, and the board as the server
+   - [x] The board as the server, for Quake and Quake II
+   - [ ] On the board: join a Quake game that runs on another computer
+   - [ ] `make test` with the kernel that has the network driver (it was not run again since step 10)
    - [ ] Doom over UDP, if it can be done
    - [ ] Install programs and games with `HTGET` instead of through U-Boot
 
@@ -659,4 +661,10 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   other texts from the network whose length was not checked.
 - **2026-12-30:** The user could not see the other players in Quake II: Steam has them as separate files with names that are too
   long for DOS. `make installquake2` now puts them in `PAK9.PAK`, and the menu *player setup* also looks in PAK files.
+- **2026-12-30:** The board as the server works for Quake and Quake II, with a player on the PC. For Quake two things had to
+  change. lwIP kept only one packet while it asked for the address of the other computer (ARP), so the first answer was
+  lost: `ARP_QUEUEING` is on now. And a player sends something to the new port of the server first, or a firewall stops the
+  answers. `version` in Quake II says `RISC-V DOS`. The user played Quake II on the board against the PC.
+- **2026-12-30:** Next: the open points of step 11. For Doom: doomgeneric has only the headers of the network code of
+  Chocolate Doom (`net_*.h`), the `.c` files must come from there, with a module on `net/port/dosudp.h`.
 - **2026-12-30:** After 62 s without power the board is at the DOS prompt in 16 s and has a network.

@@ -64,7 +64,8 @@ qemu-riscv64-static build/games/dosrun -r -n /tmp/net build/programs/PING.EXE 19
 
 Each running `dosrun` has its own hardware address. For games against each other, `games/test/hub.py` takes the place of
 `passt`: it connects all programs that use the same socket, gives them the addresses 10.0.0.1, 10.0.0.2 and so on, and can
-lose a part of the packets:
+lose a part of the packets. UDP to other addresses goes out through the PC, so a copy on the PC can also join a game on the
+board (`+connect` with the address of the board); with `passt` that works for Quake II but not for Quake:
 
 ```bash
 games/test/hub.py /tmp/hub 10 &                               # 10% is lost

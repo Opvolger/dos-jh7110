@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 # hub.py socket [loss%]: a network between programs in "dosrun -n socket", with DHCP (10.0.0.1, 10.0.0.2 ...)
+# UDP to other addresses goes out from this computer; passt cannot do that for Quake, whose server answers from a new port
 import os
 import random
 import select
@@ -29,12 +30,28 @@ def dhcp(f):
     h=h[:10]+struct.pack('>H',csum(h))+h[12:]
     print('lease',ip[3],flush=True)
     return b'\xff'*6+b'\2\0\0\0\0\xfe\x08\0'+h+u
+out={}
+def ether(ip,port,c,mac,cip,cport,data):
+    u=struct.pack('>HHHH',port,cport,8+len(data),0)+data
+    h=struct.pack('>BBHHHBBH',0x45,0,20+len(u),0,0,64,17,0)+ip+cip; h=h[:10]+struct.pack('>H',csum(h))+h[12:]
+    send(c,mac+b'\2\0\0\0\0\xfe\x08\0'+h+u)
+def gateway(s,f):
+    if f[12:14]==b'\x08\x06' and f[21]==1 and f[38:42]==bytes([10,0,0,254]):
+        send(s,f[6:12]+b'\2\0\0\0\0\xfe'+f[12:20]+b'\0\2'+b'\2\0\0\0\0\xfe'+f[38:42]+f[22:32]); return True
+    if f[12:14]==b'\x08\0' and f[23]==17 and f[30] not in (10,255):
+        sp,dp,l=struct.unpack('>HHH',f[34:40]); k=(s,sp)
+        if k not in out:
+            u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); out[k]=u; back[u]=(s,f[6:12],f[26:30],sp)
+        out[k].sendto(f[42:34+l],(socket.inet_ntoa(f[30:34]),dp)); return True
+back={}
 def send(c,f):
     try: c.sendall(struct.pack('>I',len(f))+f)
     except OSError: pass
 while True:
-    for s in select.select([L]+list(clients),[],[],1)[0]:
+    for s in select.select([L]+list(clients)+list(back),[],[],1)[0]:
         if s is L: c,_=L.accept(); clients[c]=b''; continue
+        if s in back:
+            d,a=s.recvfrom(4096); c,m,ip,p=back[s]; ether(socket.inet_aton(a[0]),a[1],c,m,ip,p,d); continue
         try: d=s.recv(65536)
         except OSError: d=b''
         if not d: del clients[s]; print('gone',flush=True); continue
@@ -45,6 +62,7 @@ while True:
                 r=dhcp(f)
                 if r: send(s,r)
                 continue
+            if gateway(s,f): continue
             if random.random()<loss: continue
             for c in clients:
                 if c is not s: send(c,f)
