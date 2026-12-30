@@ -236,11 +236,12 @@ testsound: all			## test the HDMI sound with the capture device
 	python3 -I board-tools/run.py --test-sound $(K)/kernel.img build/disk.img
 installdos: $(K)/kernel.img build/boot.img	## put DOS on drive C:, so that the board starts it without this computer
 	python3 -I board-tools/run.py --install $^
-sdfiles: $(K)/kernel.img build/disk.img	## BOARD=sg2000: the files to start DOS from an SD card, see docs/milkv-duo-s.md
+sdfiles: $(K)/kernel.img build/disk.img	## BOARD=sg2000: the files to start DOS from an SD card (BOOT_SD=boot.sd of Milk-V: also by itself), see docs/milkv-duo-s.md
 	mkdir -p $(K)/sdcard/DOS
 	cp $(K)/kernel.img $(K)/sdcard/DOS/KERNEL.IMG
 	cp build/disk.img $(K)/sdcard/DOS/DISK.IMG
-	@echo "Copy the directory $(K)/sdcard/DOS to the first partition of the card"
+	$(if $(BOOT_SD),python3 -I board-tools/mkfit.py "$(BOOT_SD)" $(K)/kernel.img build/disk.img $(K)/sdcard/boot.sd)
+	@echo "Copy $(K)/sdcard/DOS$(if $(BOOT_SD), and boot.sd (keep the old one: it starts Linux)) to the first partition of the card"
 build/boot.img: board-tools/mkdisk.sh board-tools/mkscript.py board-tools/boot.txt $(K)/kernel.img build/disk.img
 	python3 -I board-tools/mkscript.py board-tools/boot.txt build/BOOT.SCR
 	board-tools/mkdisk.sh $@ 16384 16
