@@ -835,10 +835,12 @@ static int expect(uint32_t r, uint32_t mask, uint32_t value, unsigned ms, const 
 
 static int core_reset(void)
 {
+	uint32_t version = USB(GSNPSID) & 0xffff;	/* before the reset: during it this reads as something else */
+
 	if (expect(GRSTCTL, 1u << 31, 1u << 31, 100, "bus idle"))
 		return -1;
 	USB(GRSTCTL) = 1;
-	if ((USB(GSNPSID) & 0xffff) < 0x420a) {
+	if (version < 0x420a) {
 		if (expect(GRSTCTL, 1, 0, 100, "reset"))
 			return -1;
 	} else {
