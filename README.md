@@ -8,7 +8,7 @@ Support for more boards is being made on the branch `dos-riscv`:
 | Board | `make BOARD=` | State |
 | --- | --- | --- |
 | StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | works; the split into boards has not run on it yet |
-| Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card. No sound or network yet. [Do it yourself](docs/milkv-duo-s.md) |
+| Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card. No network yet. [Do it yourself](docs/milkv-duo-s.md) |
 | Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
@@ -409,8 +409,9 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Drivers: USB host (DWC2) with hubs and hot plug, DisplayLink, SD card; tested on the model
    - [ ] VisionFive: `make test`, `testvideo`, `testsound`, `testnvme` with the split kernel
    - [x] Duo S on the board: start, SD card, USB, screen, keyboard, mouse, Doom, Quake, Quake II
-   - [ ] Duo S: start by itself with `boot.sd` (the file works when started by hand); `make BOARD=sg2000 test` on the board
-   - [ ] Sound with a USB sound card (the user may have one)
+   - [x] Duo S: start by itself with `boot.sd`
+   - [ ] `make BOARD=sg2000 test` on the board
+   - [x] Sound with a USB sound card (`SNDTEST` heard by the user; games not yet)
    - [ ] Merge into `main`; then perhaps another name for the repository
 14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
    - [x] Kernel with serial port, timer and RAM disk; tested on a model
@@ -752,3 +753,6 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   card that is not there; repaired in our fork. The picture was too high on a VGA screen: its AUTO button solved it.
 - **2026-12-30:** `board-tools/mksd.sh` makes an image for the SD card from the one of Milk-V, `board-tools/mkfit.py` a `boot.sd`
   with DOS in it, so that U-Boot can start it without a serial cable.
+- **2026-12-30:** The Duo S starts DOS by itself with `boot.sd`, 5.4 s after power on. Sound with a USB sound card: the user hears the tones
+  of `SNDTEST`. It needed a hub with its own power supply; without it the card and the keyboard stopped answering, also in Linux.
+  The USB driver now sets up a device again when it stops answering, and switches the 5 V off for a moment at the start.

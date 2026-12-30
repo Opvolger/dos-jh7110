@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
  * USB 2.0 host of the Milk-V Duo S (SG2000): the Synopsys DWC2 controller, hubs, hot plug, keyboards and
- * mice, and the bulk endpoint of a DisplayLink adapter for dlink.c. See docs/milkv-duo-s.md.
+ * mice, the bulk endpoint of a DisplayLink adapter for dlink.c, and a sound card for sound.c. See docs/milkv-duo-s.md.
  *
  * The hubs, ports and devices work as in ../jh7110/usb.c, with small state machines ("tasks"). This
  * controller is simpler than xHCI: it has "host channels" that do one transfer each, and for slow devices
@@ -134,8 +134,7 @@ static void finish(int c, int result)
 	x->busy = 0;
 }
 
-/* stop a transfer that takes too long */
-static void stop(int c)
+static void stop_channel(int c)
 {
 	if (CH(c, HCCHAR) & CH_ENABLE) {
 		CH(c, HCCHAR) |= CH_ENABLE | CH_DISABLE;
@@ -143,6 +142,12 @@ static void stop(int c)
 			;
 	}
 	CH(c, HCINT) = 0x3fff;
+}
+
+/* stop a transfer that takes too long */
+static void stop(int c)
+{
+	stop_channel(c);
 	if (xfers[c].busy)
 		finish(c, TIMEOUT);
 }
@@ -167,12 +172,12 @@ static void step(int c)
 		return;
 	}
 	if (x->second && why & NYET && !(why & DONE)) {	/* the hub is not ready */
-		if (((USB(HFNUM) - x->frame) & 0x3fff) > 4) {
+		/* of a report the result is there at once or never; the rest goes on in the hub until it is
+		   ready, and may not be started again meanwhile */
+		if (x->type == INTERRUPT_EP && ((USB(HFNUM) - x->frame) & 0x3fff) > 4) {
 			x->second = 0;
-			if (x->type == INTERRUPT_EP) {
-				finish(c, NOTHING_NEW);
-				return;
-			}
+			finish(c, NOTHING_NEW);
+			return;
 		}
 		go(c);
 		return;
@@ -218,6 +223,7 @@ static void step_all(void)
 {
 	uint32_t c = USB(HAINT);
 
+	usb_sound_poll();
 	for (int i = 0; i < CHANNELS; i++)
 		if (c >> i & 1)
 			step(i);
@@ -258,6 +264,128 @@ int usb_bulk_wait(void)
 		screen.e->errors = 0;
 	}
 	return 0;
+}
+
+/* ---- the sound card (USB Audio Class 1, full speed) ---- */
+
+/*
+ * One packet in each frame of 1 ms, never repeated. Behind a fast hub it is the first half of a split
+ * transaction, without a second half. That has room for 188 bytes: enough for 45 frames at 44100 Hz.
+ * The interrupt at the start of each microframe (125 us) is only on while there is sound.
+ */
+enum { CH_SOUND = CHANNELS, ALL_CHANNELS, SOF = 8, ISO_EP = 1, SOUND_BYTES = 45 * 4 };
+static struct {
+	struct dev *d;
+	int on;
+	uint8_t interface, setting, endpoint, control, unit;	/* unit: volume, or 0 */
+	uint16_t size;
+	uint32_t frame, tenth, missed;
+} sound;
+static int16_t packet[LINE * 3 / 2] __attribute__((aligned(LINE)));
+_Static_assert(sizeof(packet) >= SOUND_BYTES, "sound packet");
+
+static void sound_off(void)
+{
+	sound.on = 0;
+	USB(GINTMSK) &= ~(uint32_t)SOF;
+}
+
+void usb_sound_poll(void)
+{
+	uint32_t v, micro, frame, number;
+	int n, fast;
+
+	if (!sound.on)
+		return;
+	number = USB(HFNUM) & 0x3fff;
+	fast = !(USB(HPRT0) >> 17 & 3);			/* then it counts microframes */
+	micro = fast ? number & 7 : 0;
+	frame = fast ? number >> 3 : number;
+	/* it goes out in the next microframe, and the hub needs time to pass it on in this frame */
+	if (frame == sound.frame || micro > 4)
+		return;
+	if (CH(CH_SOUND, HCCHAR) & CH_ENABLE) {		/* the last one was not sent */
+		CH(CH_SOUND, HCCHAR) |= CH_ENABLE | CH_DISABLE;
+		return;
+	}
+	if (((frame - sound.frame) & (fast ? 0x7ff : 0x3fff)) != 1)
+		sound.missed++;
+	sound.frame = frame;
+	n = 44;
+	if (++sound.tenth == 10)
+		sound.tenth = 0, n = 45;
+	if (!sound_packet(packet, n)) {
+		debug("sound stops, %d times late\n", (int)sound.missed);
+		sound_off();
+		return;
+	}
+	cache_clean(packet, sizeof(packet));
+	CH(CH_SOUND, HCINT) = 0x3fff;
+	CH(CH_SOUND, HCSPLT) = sound.d->tt_hub ? 1u << 31 | 3 << 14 | sound.d->tt_hub << 7 | sound.d->tt_port : 0;
+	CH(CH_SOUND, HCTSIZ) = DATA0 << 29 | 1 << 19 | n * 4;
+	CH(CH_SOUND, HCDMA) = (uint32_t)(uint64_t)packet;
+	v = (uint32_t)(sound.d - devs) << 22 | 1 << 20 | ISO_EP << 18 | (sound.endpoint & 15) << 11 | sound.size;
+	if (!(number & 1))
+		v |= 1u << 29;				/* the next one is odd */
+	mb();
+	CH(CH_SOUND, HCCHAR) = v | CH_ENABLE;
+}
+
+void usb_sound_start(void)
+{
+	if (!sound.d || sound.on)
+		return;
+	sound.on = 1;
+	sound.missed = 0;
+	sound.frame = ~0u;
+	USB(GINTSTS) = SOF;
+	USB(GINTMSK) |= SOF;
+}
+
+/* a setting with 2 channels of 16 bits at 44100 Hz, in the configuration in buf */
+static int parse_sound(struct dev *d, int len)
+{
+	int class = 0, good = 0, interface = 0, setting = 0, control = 0, source = 0;
+	uint32_t units[8] = { 0 };
+
+	if (sound.d || d->speed != FULL)
+		return 0;
+	sound.size = 0;
+	for (int i = 0; i + 2 <= len && buf[i] >= 2 && i + buf[i] <= len; i += buf[i]) {
+		const uint8_t *p = buf + i;
+
+		if (p[1] == 4 && p[0] >= 9) {
+			class = p[5] == 1 && !p[7] ? p[6] : 0;	/* 1 = control, 2 = data */
+			interface = p[2], setting = p[3], good = 0;
+			if (class == 1)
+				control = interface;
+		} else if (p[1] == 0x24 && class == 1) {
+			if (p[2] == 3 && p[0] >= 9 && p[5] != 1)	/* the plug: what is before it? */
+				source = p[7];
+			if (p[2] == 6 && p[0] >= 7)
+				units[p[3] >> 5] |= 1u << (p[3] & 31);
+		} else if (p[1] == 0x24 && class == 2 && p[2] == 2 && p[0] >= 11) {
+			if (p[3] != 1 || p[4] != 2 || p[5] != 2 || p[6] != 16)
+				continue;
+			for (int r = 0; r < (p[7] ? p[7] : 2) && 11 + 3 * r <= p[0]; r++) {
+				int rate = p[8 + 3 * r] | p[9 + 3 * r] << 8 | p[10 + 3 * r] << 16;
+
+				/* a list, or the lowest and the highest */
+				good |= p[7] ? rate == 44100 : r ? rate >= 44100 ? 2 : 0 : rate <= 44100;
+			}
+			good = good == (p[7] ? 1 : 3);
+		} else if (p[1] == 5 && p[0] >= 7 && good && !(p[2] & 0x80) && (p[3] & 3) == ISO_EP && !sound.size) {
+			int size = (p[4] | p[5] << 8) & 0x7ff;
+
+			if (size < SOUND_BYTES)
+				continue;
+			sound.interface = interface, sound.setting = setting;
+			sound.endpoint = p[2], sound.size = size;
+		}
+	}
+	sound.control = control;
+	sound.unit = units[source >> 5] >> (source & 31) & 1 ? source : 0;
+	return sound.size != 0;
 }
 
 /* ---- tasks, see ../jh7110/usb.c ---- */
@@ -314,7 +442,7 @@ static int control_task(void)
 /* ---- ports ---- */
 
 enum { CONNECTED = 1, ENABLED = 2, RESETTING = 16, LOW_SPEED = 0x200, HIGH_SPEED = 0x400 };
-enum { SET_FEATURE = 3, CLEAR_FEATURE = 1, PORT_RESET = 4, PORT_POWER = 8, CHANGE = 16 };
+enum { SET_FEATURE = 3, CLEAR_FEATURE = 1, PORT_RESET = 4, PORT_POWER = 8, CLEAR_TT_BUFFER = 8, CHANGE = 16 };
 static struct { struct dev *hub; int port, ok; uint32_t status, changes; } port;
 
 static int port_read(void)
@@ -404,6 +532,12 @@ static void mark_gone(struct dev *d)
 			hid_detach(d->ep[e].kind, d->ep[e].hid);
 			d->ep[e].hid = -1;
 		}
+	if (sound.d == d) {
+		sound_off();
+		sound.d = NULL;
+		stop_channel(CH_SOUND);
+		sound_attach(0);
+	}
 	if (screen.d == d) {
 		dlink_detach();
 		screen.d = NULL;
@@ -488,15 +622,15 @@ static int set_up(void)
 	static const uint8_t key[16] = { 0x57, 0xcd, 0xdc, 0xa7, 0x1c, 0x88, 0x5e, 0x15,
 					 0x60, 0xfe, 0xc6, 0x97, 0x16, 0x3d, 0x47, 0xf2 };
 	static struct dev *d;
-	static int try, i, configuration;
+	static int try, i, configuration, has_sound;
 	static uint32_t pixels;
 	static uint64_t start;
 
 	TASK;
 	new_dev = NULL;
-	for (try = 0; try < 3 && !new_dev; try++) {
+	for (try = 0; try < 6 && !new_dev; try++) {	/* a sound card did not answer in its first 0.4 s */
 		if (try)
-			DELAY(100);
+			DELAY(200);
 		WAIT(port_reset());
 		if (!port.ok)
 			continue;
@@ -534,8 +668,9 @@ static int set_up(void)
 		if (ctl.result != OK)
 			goto failed;
 		parse_configuration(d, ctl.len);
-		if (!d->ep[0].kind) {			/* another kind of device: leave it alone */
-			kprintf("USB: %04x:%04x is not a keyboard, mouse, hub or display\n", d->vendor, d->product);
+		has_sound = parse_sound(d, ctl.len);
+		if (!d->ep[0].kind && !has_sound) {			/* another kind of device: leave it alone */
+			kprintf("USB: %04x:%04x is not a keyboard, mouse, hub, display or sound card\n", d->vendor, d->product);
 			new_dev = d;
 			break;
 		}
@@ -579,11 +714,39 @@ static int set_up(void)
 				dlink_attach(pixels);
 			}
 		}
+		if (has_sound) {
+			CONTROL(d, 1, 11, sound.setting, sound.interface, 0);
+			if (ctl.result != OK)
+				goto failed;
+			buf[0] = 44100 & 0xff, buf[1] = 44100 >> 8, buf[2] = 0;
+			CONTROL(d, 0x22, 1, 0x100, sound.endpoint, 3);	/* refused if there is no choice */
+			debug("sound: endpoint %x, unit %d, rate: %d\n", sound.endpoint, sound.unit, ctl.result);
+			if (sound.unit) {		/* not every card has each of these */
+				buf[0] = 0;
+				CONTROL(d, 0x21, 1, 0x100, sound.unit << 8 | sound.control, 1);	/* not mute */
+				for (i = 0; i <= 2; i++) {	/* all, left, right: 6 dB below the loudest */
+					CONTROL(d, 0xa1, 0x83, 0x200 | i, sound.unit << 8 | sound.control, 2);
+					if (ctl.result != OK || ctl.len != 2)
+						continue;
+					ctl.len = (int16_t)(buf[0] | buf[1] << 8) - 6 * 256;
+					buf[0] = ctl.len, buf[1] = ctl.len >> 8;
+					CONTROL(d, 0x21, 1, 0x200 | i, sound.unit << 8 | sound.control, 2);
+					debug("sound: volume %d: %d\n", i, ctl.result);
+				}
+			}
+			sound.d = d;
+			sound_attach(1);
+		}
 		d->configured = 1;
 		new_dev = d;
 		break;
 failed:
 		debug("set-up failed: %d, %d bytes\n", ctl.result, ctl.len);
+		/* the hub may still have a part of it, which stops the next device too; not after a stall */
+		if (d->tt_hub && ctl.result != OK && ctl.result != STALL) {
+			CONTROL(&devs[d->tt_hub], 0x23, CLEAR_TT_BUFFER, 0, d->tt_port, 0);
+			CONTROL(&devs[d->tt_hub], 0x23, CLEAR_TT_BUFFER, (int)(d - devs) << 4, d->tt_port, 0);
+		}
 		mark_gone(d);
 		clean_up();
 	}
@@ -695,12 +858,15 @@ static int main_task(void)
 		} else {
 			CONTROL(work.d, 2, CLEAR_FEATURE, 0, work.e->address, 0);
 			work.e->toggle = DATA0;
-			work.e->dead = ++work.e->errors > 3 ? 2 : 0;
-			if (work.e->dead) {
-				debug("device %d does not work any more\n", (int)(work.d - devs));
-				if (work.e->hid >= 0)
-					hid_detach(work.e->kind, work.e->hid);
-				work.e->hid = -1;
+			work.e->dead = 0;
+			/* no answer at all: it may have restarted itself, for example after a dip of the 5 V.
+			   Then it waits for a new address: do the same as when it is plugged in again */
+			if (++work.e->errors > 3 && work.d->used && !work.d->gone) {
+				debug("device %d does not answer, set up again\n", (int)(work.d - devs));
+				(work.d->parent ? &work.d->parent->ports : &root)->pending |= 1u << work.d->port;
+				mark_gone(work.d);
+				clean_up();
+				DELAY(300);
 			}
 		}
 	}
@@ -803,6 +969,13 @@ int usb_interrupt(void)
 
 	if (!running)
 		return 0;
+	if (sound.on && USB(GINTSTS) & SOF) {
+		USB(GINTSTS) = SOF;
+		usb_sound_poll();
+		if (!USB(HAINT))
+			return 1;
+		handled = 1;
+	}
 	step_all();
 	if (!busy) {
 		busy = 1;
@@ -859,9 +1032,10 @@ static void board_on(void)
 	REG32(0x03001100) = 3;				/* pin USB_VBUS_EN = XGPIOB_5 */
 	REG32(0x03020000) |= 1u << 30;
 	REG32(0x03020004) |= 1u << 30;
+	REG32(0x03021000) &= ~(1u << 5);	/* off first: after a restart of the board a device can hang */
+	REG32(0x03021004) |= 1u << 5;
 	wait_ms(500);
 	REG32(0x03021000) |= 1u << 5;
-	REG32(0x03021004) |= 1u << 5;
 	wait_ms(500);
 
 	REG32(0x03002004) |= 0xfu << 28;		/* clocks */
@@ -926,7 +1100,7 @@ static int controller_on(void)
 	wait_ms(1);
 
 	channels = (USB(GHWCFG2) >> 14 & 15) + 1;
-	if (channels < CHANNELS)
+	if (channels < ALL_CHANNELS)
 		return -1;
 	for (uint32_t i = 0; i < channels; i++)
 		if (CH(i, HCCHAR) & CH_ENABLE)
@@ -973,6 +1147,8 @@ void usb_init(void)
 				"DisplayLink", devs[i].vendor, devs[i].product);
 			n++;
 		}
+	if (sound.d)
+		kprintf(", sound card %04x:%04x", sound.d->vendor, sound.d->product), n++;
 	kprintf(n ? "\n" : ", no display, keyboard or mouse\n");
 }
 
@@ -985,6 +1161,8 @@ void usb_stop(void)
 		if (screen.d)
 			usb_bulk_wait();
 		running = 0;
+		sound_off();
+		stop_channel(CH_SOUND);
 		USB(GAHBCFG) = 0;
 		for (int c = 0; c < CHANNELS; c++)
 			stop(c);

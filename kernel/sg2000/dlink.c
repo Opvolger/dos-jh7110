@@ -153,6 +153,7 @@ void display_update(int y, int lines)
 		uint64_t *a = (uint64_t *)new, *b = (uint64_t *)old;
 		const int n = w / 2;				/* pairs of pixels */
 
+		usb_sound_poll();
 		for (int i = 0; i < n; ) {
 			int first = i, last = i;
 

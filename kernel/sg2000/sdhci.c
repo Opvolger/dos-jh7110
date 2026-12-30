@@ -78,6 +78,7 @@ static int data(int nr, uint32_t arg, int write, uint8_t *p, unsigned size, unsi
 	if (command(nr, arg, R1 | DATA, (write ? 0 : 1 << 4) | (count > 1 ? 1 << 5 | 1 << 2 | 1 << 1 : 0)))
 		return -1;
 	for (; count--; p += size) {
+		usb_sound_poll();
 		if (wait_int(write ? 1 << 4 : 1 << 5, 1000))
 			goto bad;
 		if (write)

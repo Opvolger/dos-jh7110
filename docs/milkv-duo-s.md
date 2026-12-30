@@ -1,7 +1,8 @@
 # Milk-V Duo S
 
 Status (2026-12-30): **works on the board.** DOS starts from the SD card, with the picture on a USB DisplayLink adapter, a USB
-keyboard and mouse, and the SD card as drive C:. Doom, Quake and Quake II were played on it. No sound and no network yet.
+keyboard and mouse, and the SD card as drive C:. Doom, Quake and Quake II were played on it. Sound comes from a USB sound card. No
+network yet.
 
 ## Do it yourself
 
@@ -12,7 +13,8 @@ keyboard and mouse, and the SD card as drive C:. Doom, Quake and Quake II were p
 | Milk-V Duo S, 512 MB | the version without eMMC. The switch on the board in the position **RISC-V**, not ARM |
 | Micro SD card, 2 GB or more | 64 GB; everything on it is erased |
 | DisplayLink adapter for **USB 2.0** | USB to VGA, `17e9:037b`. Adapters for USB 3 do not work; see *The screen* |
-| USB hub, keyboard, mouse | a hub without its own power supply was enough here |
+| USB hub, keyboard, mouse | without its own power supply it was enough for the screen, keyboard and mouse |
+| For sound: USB sound card, and then a hub **with its own power supply** | C-Media, `8086:0808`; see *Sound* |
 | 5 V supply on the USB-C plug | **not the PC**, if you want to switch the board off by its power |
 | USB serial adapter, **3.3 V** | needed for the first start and to find problems |
 
@@ -52,8 +54,8 @@ disappears while writing, unplug it, look again with `lsblk` (the name can chang
 
 ### 2. Start
 
-Card in the board, everything connected, power on. The image starts DOS by itself **[A: the same file was started by hand from
-U-Boot, not yet by itself]**. By hand, see *Starting DOS*. The serial port shows:
+Card in the board, everything connected, power on. The image starts DOS by itself (5.4 seconds until the prompt).
+By hand, see *Starting DOS*. The serial port shows:
 
 ```text
 DOS for RISC-V (SG2000), built ...
@@ -100,7 +102,7 @@ Labels: **[S]** read in the sources of Milk-V, U-Boot or Linux; **[A]** assumed,
 | USB | Synopsys DWC2 `0x04340000`, interrupt 30, high speed (480 Mbit/s) |
 | Screen | a DisplayLink adapter for USB 2.0. The chip has no HDMI output |
 | Drive C: | the SD card, SDHCI `0x04310000` |
-| Sound | none yet, see below |
+| Sound | a USB sound card, see *Sound* |
 | Network | none yet |
 
 **Reset:** a warm reset with the registers of the RTC block (`0x050260cc`, `0x05025004`, `0x05025008`), as `reset` of
@@ -139,6 +141,19 @@ before, and sends the pixels that changed, compressed. The limit is the cable: a
 Measured on the board: `vidtest g` (320x200, enlarged, each picture different) 17.5 ms for each picture. The adapter does not tell when it shows a picture, so
 "vertical blank" is a clock of 60 Hz. The sizes are the same as on the VisionFive: 640x480 to 1280x1024, as far as the
 adapter allows.
+
+## Sound
+
+A USB sound card of USB Audio Class 1, full speed, with 2 channels of 16 bits at 44100 Hz (`lsusb -v`: `bcdADC 1.00`, `tSamFreq 44100`).
+Tried: a cheap C-Media card, `8086:0808`. Its light goes on when DOS has set it up.
+
+- **Use a hub with its own power supply.** With the screen, keyboard, mouse, sound card and headphones on a hub without one, the
+  sound card and the keyboard stopped answering when the headphones were plugged in. Linux could not start the sound card
+  then either. With a powered hub everything worked at once.
+- The card gets a packet of 44 or 45 frames each millisecond, as the first half of a split transaction. At 44100 Hz it fits in
+  one (188 bytes), at 48000 Hz it would need two. An interrupt at each microframe is on only while something plays; when
+  interrupts are off for long (drawing, the SD card), the loops of those drivers call `usb_sound_poll`.
+- `SNDTEST` plays two tones and a beep. Programs use `INT 66h`, as on the VisionFive.
 
 ## The SD card as drive C:
 
@@ -218,10 +233,5 @@ For more text from the USB driver: `make -s BOARD=sg2000 K=build/dbg CC="riscv64
 
 ## Later
 
-- **Sound with a USB sound card.** USB Audio Class 1 at full speed: 48 kHz stereo 16 bits is a packet of 192 bytes each
-  millisecond ("isochronous", without repeating). It needs a fourth channel in `dwc2.c` with an interrupt each
-  millisecond, split transactions behind a fast hub (at most 188 bytes in each of the parts), and `sound.c` with
-  the same functions as `kernel/jh7110/sound.c`. Look first at `lsusb -v` of the card on a PC: it needs an `Audio Streaming`
-  interface with 2 channels, 16 bits, 44100 or 48000 Hz, and `bcdADC 1.00`.
 - **Sound of the board itself:** the chip has an audio output on the pins; not looked at yet.
 - **Network:** the DesignWare Ethernet controller at `0x04070000` with the PHY in the chip.
