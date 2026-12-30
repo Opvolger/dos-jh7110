@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Sophgo SG2000: Milk-V Duo S, with the C906 core of 1 GHz */
+#pragma once
+#define BOARD_NAME "SG2000"
+#define TIMER_HZ 25000000		/* the time CSR */
+#define TIMER_PARTS 8			/* 146 clock interrupts per second: USB keyboards and mice are polled */
+#define MEM_LIMIT 0x9e000000ul		/* above it: U-Boot, and the system of the second core in the last 2 MB */
+#define UART_BASE 0x04140000ul
+#define UART_IRQ 44
+#define UART_REG uint32_t		/* registers of 32 bits, 4 bytes apart */
+#define UART_IER 1
+#define PLIC_BASE 0x70000000ul
+#define PLIC_CONTEXT(hart) (2 * (hart) + 1)
+#define PLIC_WORDS 4
+#define ETHERNET_NODE "ethernet@4070000"	/* in the device tree, below /soc */
