@@ -10,6 +10,35 @@ kernel/jh7110/net.c     Ethernet controller 0 and its PHY
 As in the days of DOS, the kernel has only a "packet driver", and TCP/IP is a part of each program. So the board
 answers a ping only while a network program runs.
 
+## Use it
+
+With a network cable, DOS gets an address from your router (DHCP) when a program needs one:
+
+```text
+dhcp                                              shows the address
+ping github.com
+htget http://192.168.1.10:8000/game.exe c:\game.exe  copies a file from a web server
+```
+
+For the last one, `python3 -m http.server` in a directory on your PC is enough. Only `http://`, not `https://`.
+
+Quake and Quake II can be played with others on the same network, on another board or on a PC. `192.168.1.40` is the
+address of the computer that started the game:
+
+```text
+quake2 +set deathmatch 1 +set maxclients 4 +map q2dm1       start a game (or in the menu: Multiplayer)
+quake2 +connect 192.168.1.40                                join it
+quake -listen 4 +deathmatch 1 +map dm3
+quake +connect 192.168.1.40
+```
+
+In the menus, Quake II lists games under *Multiplayer*, *Join network server*, and Quake under *Multiplayer*, *Join a
+game*, *TCP/IP*. A PC needs a version that still speaks the original protocol: Yamagi Quake II works with ours. The
+firewall of a PC that starts a game must let in UDP port 27910 (Quake II) or 26000 (Quake).
+
+**Only play with people you trust, not on the internet.** This is network code from 1996 and 1997, and DOS has no
+protection between programs: we fixed errors that we found, but there are certainly more.
+
 ## Hardware
 
 - Controller 0 of the JH7110 at `0x16030000`: Synopsys DesignWare MAC 5.20. Registers and descriptors as in Linux
