@@ -9,7 +9,7 @@ Support for more boards is being made on the branch `dos-riscv`:
 | --- | --- | --- |
 | StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | works; the split into boards has not run on it yet |
 | Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card, network at 100 Mbit/s. [Do it yourself](docs/milkv-duo-s.md) |
-| Milk-V Duo, the first one (CV1800B, 64 MB), on its IO board | `cv1800b` | the drivers of the Duo S; **starts, and Doom works with sound**. Quake and Quake II fit in QEMU, not tried on the board yet; `docs/milkv-duo.md` |
+| Milk-V Duo, the first one (CV1800B, 64 MB), on its IO board | `cv1800b` | the drivers of the Duo S; **works**: Doom with sound, Quake, and Quake II, also on a server over the network. Automatic tests only in QEMU yet; `docs/milkv-duo.md` |
 | Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
@@ -425,8 +425,9 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Doom, Quake and Quake II in 64 MB, on the model
    - [x] Look at the chip: it is a CV1800B
    - [x] Start it on the board: screen, SD card, Doom with sound
-   - [ ] Serial port (silent at the first start; perhaps RX and TX were exchanged), network, `make BOARD=cv1800b test`
-   - [ ] Quake and Quake II on the board, and their speed
+   - [ ] Serial port (silent at the first start; perhaps RX and TX were exchanged), then `make BOARD=cv1800b test`
+   - [x] Quake and Quake II on the board, and Quake II as a client of a server
+   - [ ] Measure the speed of the games
 
 ### First evening with the boards
 
@@ -785,3 +786,4 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   in one piece. Quake takes a smaller heap by itself when there is no 64 MB.
 - **2026-12-30:** The Duo started at the first try, with the card of the Duo S on which only `fip.bin` and `boot.sd` were changed. The user played Doom
   with sound. Nothing came from the serial port yet.
+- **2026-12-30:** Quake and Quake II work on the Duo too, and the user joined their Quake II server with it: so the network works.
