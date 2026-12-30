@@ -9,9 +9,23 @@ Support for more boards is being made on the branch `dos-riscv`:
 | --- | --- | --- |
 | StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | works; the split into boards has not run on it yet |
 | Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card, network at 100 Mbit/s. [Do it yourself](docs/milkv-duo-s.md) |
-| Milk-V Duo, the first one (CV1800B, 64 MB), on its IO board | `cv1800b` | the drivers of the Duo S; **works**: Doom with sound, Quake, and Quake II, also on a server over the network. Automatic tests only in QEMU yet; `docs/milkv-duo.md` |
+| Milk-V Duo, the first one (CV1800B, 64 MB), on its IO board | `cv1800b` | the drivers of the Duo S; **works**: Doom with sound, Quake, and Quake II, also on a server over the network. `make test` passes on the board; `docs/milkv-duo.md` |
 | Milk-V Jupiter (SpacemiT K1) | `k1` | serial port and RAM disk only. **Only tested in QEMU**; `docs/milkv-jupiter.md` |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
+
+How fast are the games? Pictures per second in `-timedemo demo1`, with sound:
+
+| Game | VisionFive 2 Lite | Duo S | Duo, 64 MB |
+| --- | --- | --- | --- |
+| Doom, 320x200 | 282 | 71 | 70 |
+| Doom II, 320x200 | 250 | not measured yet | 66 |
+| Quake, 320x240 | 156 | not measured yet | 41 |
+| Quake, 640x480 | 65 | not measured yet | 24 |
+| Quake II, 320x240 | 101 | not measured yet | 31 |
+| Quake II, 640x480 | 48 | not measured yet | 19 |
+
+The VisionFive has HDMI; the two Duo boards send each picture over USB 2.0. More sizes: [the Duo](docs/milkv-duo.md#speed), and for the
+VisionFive under [Try it yourself](#try-it-yourself).
 
 **Want to try it? See [Try it yourself](#try-it-yourself)** (VisionFive 2 Lite) or [docs/milkv-duo-s.md](docs/milkv-duo-s.md) (Milk-V Duo S)**.** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
 and the diary of the project. Most of the work was done by Claude Code, with the owner of the board.
@@ -425,9 +439,12 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Doom, Quake and Quake II in 64 MB, on the model
    - [x] Look at the chip: it is a CV1800B
    - [x] Start it on the board: screen, SD card, Doom with sound
-   - [ ] Serial port (silent at the first start; perhaps RX and TX were exchanged), then `make BOARD=cv1800b test`
+   - [x] Serial port (RX and TX were exchanged at first), `make BOARD=cv1800b test` on the board
+   - [ ] `make BOARD=cv1800b testdisk` on the board
    - [x] Quake and Quake II on the board, and Quake II as a client of a server
-   - [ ] Measure the speed of the games
+   - [x] Measure the speed of the games
+   - [ ] The same on the Duo S, with the same programs
+16. [ ] A document of its own for the VisionFive 2 Lite, `docs/visionfive-2-lite.md`; the README is then about the whole project.
 
 ### First evening with the boards
 
@@ -787,3 +804,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The Duo started at the first try, with the card of the Duo S on which only `fip.bin` and `boot.sd` were changed. The user played Doom
   with sound. Nothing came from the serial port yet.
 - **2026-12-30:** Quake and Quake II work on the Duo too, and the user joined their Quake II server with it: so the network works.
+- **2026-12-30:** RX and TX were exchanged; now the Duo talks over the serial port. `make BOARD=cv1800b test` passes on the board (51 s, loading over the
+  network). DOS has 52 MB, as in the model. The speed of the games is measured; Doom is as fast as on the Duo S.

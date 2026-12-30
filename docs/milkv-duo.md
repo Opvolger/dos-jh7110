@@ -1,7 +1,7 @@
 # Milk-V Duo (the first one, 64 MB) on its IO board
 
 Status (2026-12-30): **starts on the board, and the user played Doom (with sound), Quake and Quake II on it, and joined a
-Quake II server over the network.** The automatic tests and the serial port have not worked on the board yet; the measurements below are from QEMU. This is for the first Milk-V Duo, with the Sophgo **CV1800B**
+Quake II server over the network.** `make test` passes on the board; `testdisk` was only run in QEMU. This is for the first Milk-V Duo, with the Sophgo **CV1800B**
 and 64 MB of memory, on the *Duo USB & Ethernet IO board* (4 x USB-A, network, USB-C for power). There is also a Duo 256M with the
 SG2002: look at the text on the chip. This kernel is not made for that one.
 
@@ -37,7 +37,22 @@ Measured in the model, with 64 MB. "Used" is how much memory was ever written to
 Quake II asked for 16 MB in one piece for each map; the second map failed. Now it takes the largest piece there is
 (`games/quake2generic/riscvdos/q_hunk_riscvdos.c`).
 
-This says nothing about the speed. The core runs at 1 GHz as on the Duo S, but the memory is DDR2 and slower **[A]**.
+On the board DOS has the same 52 MB.
+
+## Speed
+
+Measured on the board, with sound and the picture on a DisplayLink adapter: pictures per second in `-timedemo demo1`, for example
+`quake -width 320 -height 240 -timedemo demo1`. One run each.
+
+| Size | Quake | Quake II |
+| --- | --- | --- |
+| 320x240 | 41.3 | 30.7 |
+| 640x400 | 28.7 | |
+| 640x480 (default) | 24.3 | 19.0 |
+| 800x600 | 17.2 | 13.9 |
+| 1024x768 | 11.6 | 9.6 |
+
+Doom: 70.3, Doom II: 65.7 (normal play needs 35). Doom gave 70.7 on the Duo S. For Quake and Quake II 320x240 is the best choice.
 
 ## Make the card
 
@@ -51,7 +66,7 @@ the one of another board. Write it to a card as for the Duo S. It has a partitio
 
 ## The first start
 
-1. Only the card and the serial port. Expected: `DOS for RISC-V (CV1800B)`, `Memory: 63 MB, for DOS: 52 MB`, and a prompt.
+1. Only the card and the serial port. If it stays silent, exchange RX and TX. It shows: `DOS for RISC-V (CV1800B)`, `Memory: 63 MB, for DOS: 52 MB`, and a prompt.
 2. `make BOARD=cv1800b test`, with the network cable: U-Boot loads the kernel from this computer. There is room for about 6 MB, so
    the games go on the card in the PC.
 3. The USB devices: DisplayLink adapter, keyboard, mouse, sound card. The hub is already on the IO board. If nothing is found, first look
