@@ -1,8 +1,7 @@
 # StarFive VisionFive 2 Lite
 
 Status (2026-12-30): **works on the board**: HDMI picture and sound, USB keyboard and mouse, an NVMe disk as drive C:, network at 1 Gbit/s, Doom,
-Quake and Quake II. This was the first board of the project. All automatic tests pass with the version for
-several boards (branch `dos-riscv`).
+Quake and Quake II. This was the first board of the project. All automatic tests pass on it.
 
 ## Do it yourself
 

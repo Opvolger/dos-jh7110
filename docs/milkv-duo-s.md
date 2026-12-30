@@ -28,7 +28,7 @@ Serial cable, on header J3 (115200 baud). Do not connect the 3.3 V or 5 V wire:
 
 ### 1. Make the card
 
-Build DOS (see *Get the source and build it* in the README; the branch is `dos-riscv`), then:
+Build DOS (see *Get the source and build it* in the README), then:
 
 ```bash
 make -j8 BOARD=sg2000

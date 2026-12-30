@@ -3,7 +3,7 @@
 FreeDOS, ported to RISC-V, runs on the bare metal of small RISC-V boards: the StarFive VisionFive 2 Lite, and the
 Milk-V Duo S and Duo. With screen, sound, USB keyboard and mouse, a disk, network, Doom, Quake and Quake II. No Linux and no x86 emulator are involved.
 
-Support for more boards is being made on the branch `dos-riscv`:
+The boards:
 
 | Board | `make BOARD=` | State |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ make -j8
 On Debian or Ubuntu the names are `gcc-riscv64-linux-gnu` and `python3-serial`, the others are the same (not tested).
 `make help` lists all targets.
 
-The Milk-V boards are only on the branch `dos-riscv`: `git checkout dos-riscv` before `git submodule update`. To load DOS over the network from
+To load DOS over the network from
 this computer (`make run`, `make test`), see *Prepare loading* in the document of the VisionFive; it is the same for every board.
 
 ### Network
@@ -280,7 +280,8 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Sound with a USB sound card (also in the games)
    - [x] Network: `DHCP`, `PING`, `HTGET`, and Quake II as a server
    - [x] The wheel of the mouse, tried by the user
-   - [ ] Merge into `main`; then perhaps another name for the repository
+   - [x] Merge into `main`
+   - [ ] Another name for the repository on GitHub, and push
 14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
    - [x] Kernel with serial port, timer and RAM disk; tested on a model
    - [ ] Start it on the board
@@ -650,3 +651,4 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The kernel for several boards runs on the VisionFive: `make test` and `make testnvme` pass on the board.
 - **2026-12-30:** The rest of the tests pass on the VisionFive too: `testvideo`, `testsound` and all 12 sizes of `testvesa`. The new version, with the repaired
   sound of Quake II, is on its NVMe disk and starts by itself. The speed of the games did not change by the split into boards.
+- **2026-12-30:** `dos-riscv` merged into `main`, only on this computer yet.
