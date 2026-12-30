@@ -412,7 +412,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Duo S: start by itself with `boot.sd`
    - [x] `make BOARD=sg2000 test` and `testdisk` on the board
    - [x] Sound with a USB sound card (also in the games)
-   - [x] Network: `DHCP`, `PING` and `HTGET`
+   - [x] Network: `DHCP`, `PING`, `HTGET`, and Quake II as a server
    - [x] The wheel of the mouse, tried by the user
    - [ ] Merge into `main`; then perhaps another name for the repository
 14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
@@ -770,3 +770,4 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** The version with network and wheel is on the SD card of the Duo S; it starts by itself and gets the same address again.
 - **2026-12-30:** `make BOARD=sg2000 test` (48 s) and `testdisk` (80 s) pass on the Duo S, loading over the network. Two mistakes in `run.py` repaired:
   U-Boot refuses to load to some addresses from the network, and Ctrl-C came so early that it stopped `REBOOT.COM`.
+- **2026-12-30:** Quake II on the Duo S as a server: a copy on the PC joined over the network and stayed in the game for the 40 s of the test.
