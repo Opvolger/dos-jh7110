@@ -1,0 +1,21 @@
+#!/bin/bash
+# Compiles C for DOS on RISC-V, without the Makefile. It can be started from every directory.
+# Usage: board-tools/doscc HELLO.EXE hello.c [more.c ...] [options of gcc, such as -O2 or -DNAME]
+#   STACK=0x40000 board-tools/doscc ...    a larger stack; the default is 64 KB
+# The first time it also builds the C library, build/lib/libc.a. The options are those of PROG_CFLAGS in the Makefile.
+set -euo pipefail
+DOS=$(dirname "$(dirname "$(realpath "$0")")")
+CC=${CC:-riscv64-linux-gnu-gcc}
+case "${1:-}" in *.[eE][xX][eE] | *.[cC][oO][mM]) ;; *) set -- ;; esac
+if [ $# -lt 2 ]; then
+	echo "Usage: doscc NAME.EXE file.c [more.c ...] [options of gcc]" >&2
+	exit 1
+fi
+OUT=$1
+shift
+make -s -C "$DOS" build/lib/libc.a >&2
+"$CC" -std=gnu11 -Os -s -Wall -ffreestanding -fPIE -static-pie -mno-relax -march=rv64gc -mabi=lp64d \
+	-fno-stack-protector -fno-asynchronous-unwind-tables -fno-tree-loop-distribute-patterns \
+	-ffunction-sections -fdata-sections -nostdlib -nostdinc -isystem "$("$CC" -print-file-name=include)" \
+	-I"$DOS/lib/include" -Wl,--no-dynamic-linker,-z,norelro,--build-id=none,--hash-style=gnu \
+	-Wl,-z,stack-size="${STACK:-0x10000}",--gc-sections,-u,_start "$@" "$DOS/build/lib/libc.a" -lgcc -o "$OUT"

@@ -98,6 +98,8 @@ On Debian or Ubuntu the names are `gcc-riscv64-linux-gnu` and `python3-serial`, 
 `SYSFETCH` (system information with a logo) has [its own repository](https://github.com/Opvolger/sysfetch). If that is next to this one, in `../sysfetch` or at
 `make SYSFETCH=<directory>`, it is built too and comes on drive A:. Without it everything else works.
 
+To write a program of your own, see [Compile your own code](#compile-your-own-code).
+
 To load DOS over the network from
 this computer (`make run`, `make test`), see *Prepare loading* in the document of the VisionFive; it is the same for every board.
 
@@ -705,3 +707,61 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   fast as before (within 2%). It starts by itself from the card, 6.2 s after a reset. The user heard that the sound is good.
 - **2026-12-31:** All four boards run the same version now and pass their tests. `SYSFETCH` shows the right board and processor on each. Open in the plan: the rest of the
   network (step 11), the mission packs of Quake II and music.
+- **2026-12-31:** `board-tools/doscc` compiles one or more C files for DOS without the `Makefile`; the example below was run in QEMU and on the VisionFive.
+
+## Compile your own code
+
+A program for this DOS is made on a PC with Linux, with the same compiler as DOS itself (see
+[Get the source and build it](#get-the-source-and-build-it)); DOS has no compiler of its own. For example `hello.c`, in any directory:
+
+```c
+#include <stdio.h>
+#include <conio.h>
+#include <dos.h>
+
+int main(int argc, char **argv)
+{
+	union REGPACK r = { 0 };
+
+	r.h.ah = 0x30;			/* INT 21h, AH=30h: DOS version */
+	intr(0x21, &r);
+	printf("Hello from DOS %d.%d on RISC-V!\n", r.h.al, r.h.ah);
+	for (int i = 1; i < argc; i++)
+		printf("argument %d: %s\n", i, argv[i]);
+	printf("Press a key\n");
+	getch();
+	return 0;
+}
+```
+
+`board-tools/doscc` compiles it, from every directory and without changes to the `Makefile`. First the name of the program, at most 8
+characters and `.EXE`, then one or more C files, and options of `gcc` if you want:
+
+```bash
+~/dos-riscv/board-tools/doscc HELLO.EXE hello.c
+```
+
+Bring it to the board over the network. On the PC, in the directory of the program (its firewall must let in TCP port 8000):
+
+```bash
+python3 -m http.server
+```
+
+In DOS, with the address of the PC:
+
+```text
+htget http://192.168.1.10:8000/HELLO.EXE c:\hello.exe
+c:\hello one two
+```
+
+The same `.EXE` runs on all boards. What there is to use:
+
+- The C library in `lib/`: the usual functions (`stdio.h`, `stdlib.h`, `string.h`, `math.h`) and those of DOS compilers (`conio.h`, `dos.h`, `io.h`).
+- Interrupts with `intr()`, as on a PC: `INT 21h` DOS, `INT 10h` screen, `INT 16h` keyboard, `INT 33h` mouse. `INT 66h` plays sound. Examples:
+  `programs/vidtest.c`, `programs/moustest.c` and `programs/sndtest.c`.
+- 64 KB of stack; for more: `STACK=0x40000 doscc ...`.
+
+What does not work: x86 programs without their source, x86 assembler, writing to the hardware of a PC, C++, and libraries of Linux.
+
+To have a program on drive A: each time, put it in `programs/` and in the `Makefile`, see *A new program* in
+[Working with the board](#working-with-the-board).
