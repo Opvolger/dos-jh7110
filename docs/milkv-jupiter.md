@@ -1,8 +1,7 @@
 # Milk-V Jupiter (SpacemiT K1)
 
-Status (2026-12-31): **the kernel started on the board** at the first try, over the network, and DOS works on the serial port with the RAM disk.
-After that, drivers were written for the screen, USB, the eMMC, the network and the restart. They ran on the board for the first time on 2026-12-31:
-**`make BOARD=k1 test` passes, screen, sound and USB work, Doom, Quake and Quake II run from drive C: on the eMMC, and DOS starts by itself.**
+Status (2026-12-31): **works on the board**, all tests pass. DOS starts by itself from the eMMC, with HDMI picture and sound, USB keyboard and mouse
+and network. Doom, Quake and Quake II were played on it, from drive C: on the eMMC.
 
 | Part | On the board | In QEMU |
 | --- | --- | --- |
@@ -17,6 +16,8 @@ After that, drivers were written for the screen, USB, the eMMC, the network and 
 | NVMe, SD card, USB 3, WiFi | no driver | |
 
 The models in QEMU are made from the same sources as the drivers, by the same author: they find mistakes in the code, not wrong ideas about the chip.
+
+![SYSFETCH in DOS on the Milk-V Jupiter](sysfetch-milkv-jupiter.png)
 
 ## Do it yourself
 

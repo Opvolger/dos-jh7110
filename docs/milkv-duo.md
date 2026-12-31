@@ -1,7 +1,7 @@
 # Milk-V Duo (the first one, 64 MB) on its IO board
 
-Status (2026-12-30): **starts on the board, and the user played Doom (with sound), Quake and Quake II on it, and joined a
-Quake II server over the network.** `make test` passes on the board; `testdisk` was only run in QEMU. This is for the first Milk-V Duo, with the Sophgo **CV1800B**
+Status (2026-12-31): **starts on the board, and the user played Doom (with sound), Quake and Quake II on it, and joined a
+Quake II server over the network.** `make test` and `testdisk` pass on the board. This is for the first Milk-V Duo, with the Sophgo **CV1800B**
 and 64 MB of memory, on the *Duo USB & Ethernet IO board* (4 x USB-A, network, USB-C for power). There is also a Duo 256M with the
 SG2002: look at the text on the chip. This kernel is not made for that one.
 
@@ -10,6 +10,8 @@ The CV1800B is a small SG2000. In the sources of Milk-V all devices that we use 
 sound, network and the card work in the same way.
 
 Labels: **[S]** read in the sources or documentation of Milk-V; **[A]** assumed, look at it on the board.
+
+![SYSFETCH in DOS on the Milk-V Duo, photo of the monitor](sysfetch-milkv-duo.jpg)
 
 ## Differences from the Duo S
 

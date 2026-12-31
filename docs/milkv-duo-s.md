@@ -1,8 +1,10 @@
 # Milk-V Duo S
 
-Status (2026-12-30): **works on the board.** DOS starts from the SD card, with the picture on a USB DisplayLink adapter, a USB
+Status (2026-12-31): **works on the board**, all tests pass. DOS starts from the SD card, with the picture on a USB DisplayLink adapter, a USB
 keyboard and mouse, and the SD card as drive C:. Doom, Quake and Quake II were played on it. Sound comes from a USB sound card.
 The network works at 100 Mbit/s.
+
+![SYSFETCH in DOS on the Milk-V Duo S, photo of the monitor](sysfetch-milkv-duo-s.jpg)
 
 ## Do it yourself
 

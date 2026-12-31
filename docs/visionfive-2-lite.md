@@ -1,7 +1,9 @@
 # StarFive VisionFive 2 Lite
 
-Status (2026-12-30): **works on the board**: HDMI picture and sound, USB keyboard and mouse, an NVMe disk as drive C:, network at 1 Gbit/s, Doom,
+Status (2026-12-31): **works on the board**: HDMI picture and sound, USB keyboard and mouse, an NVMe disk as drive C:, network at 1 Gbit/s, Doom,
 Quake and Quake II. This was the first board of the project. All automatic tests pass on it.
+
+![SYSFETCH in DOS on the VisionFive 2 Lite](sysfetch-visionfive-2-lite.png)
 
 ## Do it yourself
 
