@@ -692,7 +692,9 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   table at the end of the eMMC is still the old one, because the first `formatnvme` stopped too early: `crc32` of this U-Boot prints nothing.
 - **2026-12-31:** The Jupiter starts DOS by itself from the eMMC, 6.6 s after U-Boot begins. LibreELEC on the SD card is kept and starts when `C:\BOOT` is not there.
 - **2026-12-31:** Sound over HDMI on the Jupiter, the registers were compared with a running Linux. The sound broke off with the usual signal for 640x480 only, so that signal
-  has longer pauses now. `INT 66h` and the mixing are shared with the Duo S (`kernel/pcm/`): **the Duo S and Duo have not been tested on the board with this**, their models pass.
+  has longer pauses now. `INT 66h` and the mixing are shared with the Duo S (`kernel/pcm/`): the Duo S was tested on the board with this on the same day; the Duo only on its model.
 - **2026-12-31:** The slow answers to `PING` came from the other computer, which had a cable and WiFi in the same network. `HTGET` works on the Jupiter.
 - **2026-12-31:** The VisionFive with the shared drivers, on the board: `test`, `testvideo`, `testvesa`, `testsound` and `testdisk` pass, `DHCP` and `PING` work, and the
   games are as fast as before (within 2%). This version is on its NVMe disk and starts by itself.
+- **2026-12-31:** The same for the Duo S: `test` and `testdisk` pass, `DHCP` and `PING` work, the games are as fast as before, and the user heard that the
+  USB sound card is good with the shared sound code.
