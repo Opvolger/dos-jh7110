@@ -499,7 +499,7 @@
 +DEFINE_TYPES(duos_types)
 --- a/hw/riscv/jupiter.c	1970-01-01 01:00:00.000000000 +0100
 +++ b/hw/riscv/jupiter.c	1970-01-01 01:00:00.000000000 +0100
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,248 @@
 +/*
 + * A very small part of the Milk-V Jupiter (SpacemiT K1), enough to start DOS for RISC-V: eight cores,
 + * RAM from address 0 with a hole at 2 GB, UART0, PLIC and CLINT. The addresses are from Linux 7.3,
@@ -544,6 +544,7 @@
 +#define UART_BASE   0xd4017000
 +#define USB_BASE    0xc0a00000
 +#define USB_PHY     0xc0a30000
++#define USB3_PHY    0xc0b10000
 +#define EMAC_BASE   0xcac80000
 +#define EMMC_BASE   0xd4281000
 +#define ROM_BASE    0xffe00000
@@ -554,7 +555,7 @@
 +struct JupiterState {
 +    MachineState parent;
 +    RISCVHartArrayState cpu;
-+    MemoryRegion rom, low, high, phy;
++    MemoryRegion rom, low, high, phy, phy3;
 +};
 +
 +static void add_memory(void *fdt, const char *name, uint64_t base, uint64_t size)
@@ -669,7 +670,7 @@
 +                               RISCV_ACLINT_DEFAULT_MTIMECMP, RISCV_ACLINT_DEFAULT_MTIME, TIMEBASE, true);
 +    serial_mm_init(mem, UART_BASE, 2, qdev_get_gpio_in(plic, 42), 399193, serial_hd(0), DEVICE_LITTLE_ENDIAN);
 +
-+    /* the USB controller. Its PHY: only registers that keep their value, and the PLL is ready */
++    /* the USB controller. Its two PHYs: only registers that keep their value, and the PLL is ready */
 +    dev = qdev_new(TYPE_USB_DWC3);
 +    qdev_prop_set_uint32(dev, "intrs", 1);
 +    qdev_prop_set_uint32(dev, "slots", 16);
@@ -679,6 +680,9 @@
 +    memory_region_init_ram(&s->phy, NULL, "jupiter.usb-phy", 0x1000, &error_fatal);
 +    memory_region_add_subregion(mem, USB_PHY, &s->phy);
 +    address_space_stl_le(&address_space_memory, USB_PHY + 4, 1, MEMTXATTRS_UNSPECIFIED, NULL);
++    memory_region_init_ram(&s->phy3, NULL, "jupiter.usb3-phy", 0x1000, &error_fatal);
++    memory_region_add_subregion(mem, USB3_PHY, &s->phy3);
++    address_space_stl_le(&address_space_memory, USB3_PHY + 8, 1, MEMTXATTRS_UNSPECIFIED, NULL);
 +    dev = qdev_new("k1-emac");
 +    qemu_configure_nic_device(dev, true, NULL);
 +    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);

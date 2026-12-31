@@ -35,6 +35,11 @@ PROGRAMS := build/programs/COMMAND.COM build/programs/TEST.EXE build/programs/CR
 	build/programs/LIBTEST.EXE build/programs/CTRLC.EXE build/programs/REBOOT.COM build/programs/TESTPIPE.EXE \
 	build/programs/NVMETEST.EXE build/programs/VIDTEST.EXE build/programs/SNDTEST.EXE build/programs/MOUSTEST.EXE \
 	build/programs/DHCP.EXE build/programs/PING.EXE build/programs/HTGET.EXE
+# SYSFETCH.EXE has its own repository, next to this one. Without it, it is just not on the disk image
+SYSFETCH ?= ../sysfetch
+ifneq ($(wildcard $(SYSFETCH)/sysfetch.c),)
+PROGRAMS += build/programs/SYSFETCH.EXE
+endif
 
 # COMMAND.COM is FreeCOM. Its messages are a "resource" at the end of the file, made by its own
 # tools, which run on this computer. Its printf replaces that of our C library.
@@ -105,6 +110,12 @@ $(eval $(call program,NVMETEST.EXE,nvmetest))
 $(eval $(call program,VIDTEST.EXE,vidtest))
 $(eval $(call program,SNDTEST.EXE,sndtest))
 $(eval $(call program,MOUSTEST.EXE,moustest))
+ifneq ($(wildcard $(SYSFETCH)/sysfetch.c),)
+build/programs/sysfetch.o: $(SYSFETCH)/sysfetch.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(PROG_CFLAGS) -c $< -o $@
+$(eval $(call program,SYSFETCH.EXE,sysfetch))
+endif
 
 # Network programs: TCP/IP (lwIP) is a library in each of them, on the packet driver of the kernel
 LWIP := net/lwip/src
@@ -208,7 +219,7 @@ testvideo: all			## check the HDMI picture with the capture device
 	python3 board-tools/run.py --test-video $(K)/kernel.img build/disk.img
 testvesa: all			## the same for all VESA modes
 	python3 board-tools/run.py --test-vesa $(K)/kernel.img build/disk.img
-formatnvme: all			## ERASE the NVMe disk and make drive C: on it
+formatnvme: all			## ERASE the NVMe disk (BOARD=k1: the eMMC) and make drive C: on it
 	python3 -I board-tools/run.py --format-nvme $(K)/kernel.img build/disk.img
 # The WAD files are not free: they only go to build/, which is not in git. Files that do not exist are skipped
 STEAM ?= $(HOME)/.local/share/Steam/steamapps/common

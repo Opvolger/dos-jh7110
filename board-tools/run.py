@@ -2,7 +2,7 @@
 usage: run.py [--test | --test-disk | --test-video | --test-vesa | --test-sound | --install | --format-nvme] build/jh7110/kernel.img build/disk.img
 BOARD=name chooses the board (boards.py). QEMU=path of qemu-system-riscv64: not a real board but a model
 of it (tests/qemu/); "reset" ends the model and it starts again.
-Only --format-nvme writes to the NVMe disk from here: it ERASES the disk and makes one FAT32
+Only --format-nvme writes to the NVMe disk (Jupiter: the eMMC) from here: it ERASES the disk and makes one FAT32
 partition "DOS" of 8 GB, drive C:. TFTP serves the project root (TFTP_SERVER overrides
 the address). The board must be in DOS, at the U-Boot prompt, or booting (autoboot is interrupted).
 --install: let DOS copy every directory of the image to C: and check the files with U-Boot (whose own
@@ -79,6 +79,15 @@ def type_line(text):
     for ch in text.encode() + b'\r':
         s.write(bytes([ch])); time.sleep(0.002)
 
+def crc_is(data, before=''):
+    """does the memory at DADDR have this? before: a command first, such as load; returns also its output"""
+    sep = '; ' if before else ''
+    if board['crc'] == 'quiet':		# this crc32 prints nothing, but it can put the result in memory
+        out = cmd(f'{before}{sep}crc32 {DADDR:#x} {len(data):#x} {KADDR:#x}; md.b {KADDR:#x} 4', t=60)
+        return zlib.crc32(data).to_bytes(4, 'big').hex(' ').encode() in out, out
+    out = cmd(f'{before}{sep}crc32 {DADDR:#x} {len(data):#x}', t=60)
+    return f'==> {zlib.crc32(data):08x}'.encode() in out, out
+
 network = None
 def load(img, addr):
     global network
@@ -116,15 +125,26 @@ def boot():
     load(kernel, KADDR)
     if board['before']: cmd(board['before'])	# JH7110: the kernel uses the PCIe set-up of U-Boot
     now = datetime.datetime.now()
-    cmd(f'setenv bootargs dostime={now:%Y%m%d%H%M%S}' + (' dostest=1' if test else ''))
-    cmd(f'booti {KADDR:#x} {DADDR:#x}:{os.path.getsize(disk):x} ${{fdtcontroladdr}}', b'DOS for RISC-V', 25)
+    cmd(f'setenv bootargs dostime={now:%Y%m%d%H%M%S}' + (' dostest=1' if test else '') + board.get('args', ''))
+    size = (os.path.getsize(disk) + 4095) & ~4095	# else U-Boot of the K1 finds no place for the device tree
+    cmd(f'booti {KADDR:#x} {DADDR:#x}:{size:x} ${{fdtcontroladdr}}', b'DOS for RISC-V', 25)
 
-def format_nvme():
+def format_drive():
     """make the partition table and an empty file system in a sparse file; write the used parts"""
-    out = cmd('pci enum; nvme scan; nvme info')
-    print('\n\nEVERYTHING on this NVMe disk of the board will be erased.')
+    rw = board['drive'].split()[0]		# nvme or mmc
+    if rw == 'nvme':
+        out = cmd('pci enum; nvme scan; nvme info')
+        sectors = int(re.search(rb'\((\d+) x 512\)', out)[1])
+    else:					# U-Boot does not say how large it is: look for the last sector
+        if b'is current device' not in cmd(board['scan']): sys.exit('*** no eMMC')
+        cmd('mmc info; mmc part')
+        sectors, step = 0, 1 << 30
+        while step:
+            if b'read: OK' in cmd(f'mmc read {DADDR:#x} {sectors + step - 1:#x} 1'): sectors += step
+            step >>= 1
+        if sectors < 9 << 21: sys.exit(f'*** only {sectors} sectors?')
+    print(f'\n\nEVERYTHING on this disk of the board ({board["drive"]}, {sectors} sectors) will be erased.')
     if input('Type ERASE to go on: ') != 'ERASE': sys.exit('Nothing was changed.')
-    sectors = int(re.search(rb'\((\d+) x 512\)', out)[1])
     img, start, size = 'build/nvme.img', 2048, 8 << 21
     if os.path.exists(img): os.remove(img)
     with open(img, 'wb') as f: f.truncate(sectors * 512)
@@ -139,18 +159,18 @@ def format_nvme():
             f.seek(first * 512); data = f.read(n * 512)
             open(f'build/nvme-{name}.img', 'wb').write(data)
             load(f'build/nvme-{name}.img', DADDR)
-            out = cmd(f'nvme write {DADDR:#x} {first:#x} {n:#x}', t=60)
-            if b'OK' not in out: sys.exit('*** nvme write failed')
-            cmd(f'mw.b {DADDR:#x} 0 {n * 512:#x}; nvme read {DADDR:#x} {first:#x} {n:#x}', t=60)
-            if f'==> {zlib.crc32(data):08x}'.encode() not in cmd(f'crc32 {DADDR:#x} {n * 512:#x}', PROMPT):
+            out = cmd(f'{rw} write {DADDR:#x} {first:#x} {n:#x}', t=60)
+            if b'OK' not in out: sys.exit('*** writing failed')
+            cmd(f'mw.b {DADDR:#x} 0 {n * 512:#x}; {rw} read {DADDR:#x} {first:#x} {n:#x}', t=60)
+            if not crc_is(data)[0]:
                 sys.exit('*** the disk has other data than was written')
     os.remove(img)
-    cmd('nvme scan; nvme part; fatinfo nvme 0:1; ls nvme 0:1')
+    cmd(f'{board["scan"]}; {rw} part; fatinfo {board["drive"]}; ls {board["drive"]}')
 
 to_prompt(40, unknown=True)
 if '--format-nvme' in args:
-    if board_name != 'jh7110' or QEMU: sys.exit('This board has no NVMe disk')
-    format_nvme()
+    if board_name not in ('jh7110', 'k1') or QEMU: sys.exit('Only for the NVMe disk of the VisionFive and the eMMC of the Jupiter')
+    format_drive()
     sys.exit(0)
 boot()
 extra = {'--test-disk': 'test_disk', '--test-video': 'test_video', '--test-vesa': 'test_vesa',
@@ -384,8 +404,8 @@ def install():
     cmd(board['scan'])
     for f in files:
         data = subprocess.run(['mtype', '-i', disk, f'::{f}'], capture_output=True, check=True).stdout
-        out = cmd(f'load {board["drive"]} {DADDR:#x} /{f}; crc32 {DADDR:#x} {len(data):#x}', t=20)
-        check(f'{len(data)} bytes read'.encode() in out and f'==> {zlib.crc32(data):08x}'.encode() in out, f)
+        ok, out = crc_is(data, f'load {board["drive"]} {DADDR:#x} /{f}')
+        check(ok and f'{len(data)} bytes read'.encode() in out, f)
 
 def test_disk():
     want = open('build/programs/COMMAND.COM', 'rb').read()
@@ -420,8 +440,7 @@ def test_disk():
         return
     if not board['crc']: return
     cmd(board['scan'])
-    out = cmd(f'load {board["drive"]} {DADDR:#x} /t/COMMAND.COM; crc32 {DADDR:#x} {len(want):#x}', t=20)
-    check(f'==> {zlib.crc32(want):08x}'.encode() in out, 'COMMAND.COM read by U-Boot')
+    check(crc_is(want, f'load {board["drive"]} {DADDR:#x} /t/COMMAND.COM')[0], 'COMMAND.COM read by U-Boot')
 
 if extra:
     globals()[extra[0]]()
@@ -443,6 +462,7 @@ dos('ctrlc x', keys=[('press Ctrl-C\r\n', '\x03')])
 dos('echo %errorlevel%', '\r\n95\r\n')
 dos('ver /r', 'FreeCom version', 'DOS version 7.10', 'FreeDOS kernel')
 dos('dir', 'README', 'TEST1', f'{now:%m-%d-%y}', 'bytes free', 'Serial Number')
+if os.path.exists('build/programs/SYSFETCH.EXE'): dos('sysfetch', 'Board ', 'CPU ', 'FreeDOS', 'free for DOS')
 dos('type READ\t', 'Welcome to DOS on RISC-V')		# Tab completes the name
 dos('md docs')
 dos('copy test1.dat docs\\copy.dat')

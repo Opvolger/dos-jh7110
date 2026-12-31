@@ -171,6 +171,10 @@ void trap(struct frame *f)
 			f->a6 = 0;
 			return;
 		}
+		if (f->a7 == 0x15 && (f->a0 >> 8 & 0xff) == 0xf0) {	/* new: about the CPU and the board */
+			sysinfo_get(f);
+			return;
+		}
 		if (f->a7 == 0x20) {	/* same as function 00h */
 			f->a0 = 0;
 			int21(f);

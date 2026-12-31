@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
  * The start of the USB 3.0 controller of the K1 (DesignWare DWC3, with xHCI registers) and of the hub on the
- * Milk-V Jupiter that has all the USB-A plugs behind it. Only USB 2.0 is used.
- * The register values of the PHY are those of Linux 7.3, drivers/phy/spacemit/phy-k1-usb2.c.
+ * Milk-V Jupiter that has all the USB-A plugs behind it. Only USB 2.0 is used,
+ * but the controller does not come out of its reset without the clock of the USB 3 PHY.
+ * The register values of the PHYs are those of Linux 7.3, drivers/phy/spacemit/phy-k1-usb2.c and phy-k1-pcie.c.
  */
 #include "../xhci/xhci.h"
 #include "k1.h"
 
 #define XHCI 0xc0a00000ul
 #define USB2_PHY 0xc0a30000ul
+#define USB3_PHY 0xc0b10000ul		/* shared with PCIe port 0 */
 
 uint64_t usb_power_on(void)
 {
@@ -31,6 +33,17 @@ uint64_t usb_power_on(void)
 	wr(USB2_PHY + 4, 0x60ef);			/* clocks on, out of reset */
 	wr(USB2_PHY + 0x34, 0x1c);
 	change(USB2_PHY + 0x10, 0, 1 << 2);
+
+	change(APMU + 0x3cc, 1u << 30 | 1 << 8, 0);	/* the USB 3 PHY out of reset */
+	change(APMU + 0x110, 0, 1 << 3);		/* it is for USB, not for PCIe */
+	delay_us(200);
+	debug("USB 3 PHY %x\n", rd(USB3_PHY + 8));
+	wr(USB3_PHY + 0x68, 0);				/* no test */
+	change(USB3_PHY + 8, 15 << 7, 2 << 7);
+	change(USB3_PHY + 0x48, 15 << 16 | 7 << 13 | 1 << 12, 10 << 16 | 1 << 13);	/* PLL for 24 MHz */
+	change(USB3_PHY + 8, 0, 1 << 11);		/* go */
+	if (expect(USB3_PHY + 8, 1, 1, 500, "USB 3 PHY"))
+		return 0;
 
 	debug("DWC3 %x\n", rd(XHCI + 0xc120));
 	if (rd(XHCI + 0xc120) >> 16 != 0x5533 && rd(XHCI + 0xc120) >> 16 != 0x3331) {

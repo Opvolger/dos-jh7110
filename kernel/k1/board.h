@@ -26,6 +26,7 @@ static inline void dma_flush(const void *p, size_t n)
 #define BOARD_NAME "SpacemiT K1"
 #define TIMER_HZ 24000000		/* the time CSR */
 #define TIMER_PARTS 1
+#define TIMER_SSTC			/* the timer of the CPU itself: the one of the SBI never gives an interrupt here */
 #define MEM_LIMIT 0x70000000ul		/* U-Boot's data is above this, below 2 GB */
 #define UART_BASE 0xd4017000ul
 #define UART_IRQ 42

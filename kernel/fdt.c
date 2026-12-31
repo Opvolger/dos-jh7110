@@ -33,6 +33,34 @@ static uint64_t cell(const uint8_t *p, uint32_t len)
 	return len == 8 ? be64(p) : be32(p);
 }
 
+/* A core in /cpus. Without an MMU it is one for the firmware only, such as the S7 of the JH7110 */
+struct cpu { const char *compatible, *isa; uint32_t hart; int mmu, off; };
+
+static void cpu_property(struct cpu *c, const char *name, const uint8_t *p)
+{
+	if (eq(name, "compatible"))
+		c->compatible = (const char *)p;
+	else if (eq(name, "riscv,isa"))
+		c->isa = (const char *)p;
+	else if (eq(name, "reg"))
+		c->hart = be32(p);		/* #address-cells is 1 here */
+	else if (eq(name, "mmu-type"))
+		c->mmu = !eq((const char *)p, "riscv,none");
+	else if (eq(name, "status"))
+		c->off = !eq((const char *)p, "okay") && !eq((const char *)p, "ok");
+}
+
+static void cpu_end(const struct cpu *c)
+{
+	if (!c->mmu || c->off)
+		return;
+	sysinfo.cores++;
+	if (c->hart == sysinfo.hart) {
+		sysinfo_copy(sysinfo.cpu, c->compatible, sizeof(sysinfo.cpu));
+		sysinfo_copy(sysinfo.isa, c->isa, sizeof(sysinfo.isa));
+	}
+}
+
 int fdt_scan(const void *fdt, struct bootinfo *bi)
 {
 	const uint8_t *f = fdt, *p, *end;
@@ -40,6 +68,8 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 	int depth = 0;
 	uint32_t acells = 2, scells = 1;	/* the defaults of the specification */
 	enum { OTHER, MEMORY, CHOSEN } node = OTHER;
+	int cpus = 0, in_cpu = 0;
+	struct cpu cpu;
 	int ethernet = 0;			/* the depth of the node of the network controller */
 
 	if (!f || be32(f) != 0xd00dfeed)
@@ -58,10 +88,20 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 			if (++depth == 2)
 				node = starts(name, "memory@") ? MEMORY :
 				       eq(name, "chosen") ? CHOSEN : OTHER;
+			if (depth == 2)
+				cpus = eq(name, "cpus");
+			if (depth == 3 && cpus && starts(name, "cpu@")) {
+				in_cpu = 1;
+				cpu = (struct cpu){ .compatible = "", .isa = "" };
+			}
 			if (depth <= 3)			/* in /soc or, on the Duo S, not */
 				ethernet = eq(name, ETHERNET_NODE) ? depth : 0;
 			p += (n + 4) & ~3ul;
 		} else if (tok == 2) {		/* end node */
+			if (depth == 3 && in_cpu) {
+				cpu_end(&cpu);
+				in_cpu = 0;
+			}
 			depth--;
 		} else if (tok == 3) {		/* property */
 			uint32_t len = be32(p);
@@ -69,6 +109,16 @@ int fdt_scan(const void *fdt, struct bootinfo *bi)
 			p += 8;
 			if (depth == 1 && eq(name, "model"))
 				bi->model = (const char *)p;
+			if (depth == 1 && eq(name, "compatible")) {
+				uint32_t n = 0;		/* the first string is the board, then comes the SoC */
+
+				while (n < len && p[n])
+					n++;
+				if (n + 1 < len)
+					sysinfo_copy(sysinfo.compatible, (const char *)p + n + 1, sizeof(sysinfo.compatible));
+			}
+			if (depth == 3 && in_cpu)
+				cpu_property(&cpu, name, p);
 			if (depth == 1 && eq(name, "#address-cells"))
 				acells = be32(p);
 			if (depth == 1 && eq(name, "#size-cells"))

@@ -23,7 +23,11 @@ long sbi_base(long fid)
 
 void sbi_set_timer(uint64_t when)
 {
+#ifdef TIMER_SSTC
+	asm volatile("csrw 0x14d, %0" :: "r"(when));	/* stimecmp; older assemblers do not know the name */
+#else
 	sbi(0x54494D45, 0, when, 0, NULL);
+#endif
 }
 
 void reboot(void)

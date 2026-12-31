@@ -18,7 +18,8 @@ BOARDS = {
                     before='setenv initrd_high 0xffffffffffffffff; setenv fdt_high 0xffffffffffffffff',
                     mac='02:00:00:18:00:02', scan='mmc rescan', drive=None, crc=False, modes=8),
     # U-Boot of SpacemiT. booti moves the kernel to 0x200000. Only the letter s stops the automatic start
-    'k1': dict(prompt=b'=> ', stop=b's', kernel=0x10000000, disk=0x21000000, before='', scan='mmc list', drive=None, crc=False),
+    'k1': dict(prompt=b'=> ', stop=b's', kernel=0x10000000, disk=0x21000000, before='', scan='mmc dev 2', drive='mmc 2:1', crc='quiet',
+               args=' ethaddr=${ethaddr}'),	# it does not put the address in the device tree
     'virt': dict(prompt=None),		# only in QEMU
 }
 name = os.environ.get('BOARD', 'jh7110')

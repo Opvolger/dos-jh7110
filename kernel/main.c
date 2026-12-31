@@ -29,6 +29,26 @@ static int number(const char **p, int digits)
 	return v;
 }
 
+/* "ethaddr=02:00:..." in the boot arguments, for a U-Boot that does not put the address in the device tree */
+static const uint8_t *mac_arg(const char *args)
+{
+	static uint8_t mac[6];
+	const char *p = arg(args, "ethaddr");
+
+	if (!p)
+		return NULL;
+	for (int i = 0; i < 12; i++) {
+		int c = *p++ | 0x20;		/* lower case; digits stay the same */
+
+		if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f'))
+			return NULL;
+		mac[i / 2] = mac[i / 2] << 4 | (c <= '9' ? c - '0' : c - 'a' + 10);
+		if (i % 2 && i < 11 && *p++ != ':')
+			return NULL;
+	}
+	return mac;
+}
+
 #ifdef REUSE_BOOT_MEMORY
 /* U-Boot keeps itself and much more above the RAM disk. It is not needed any more: move the disk up, over
    all of that. The device tree can be there too, so first keep what we still want from it */
@@ -78,6 +98,7 @@ void kmain(uint64_t hart, const void *fdt)
 	long ver, rc;
 
 	board_init();
+	sysinfo.hart = hart;
 	kprintf("\n\nDOS for RISC-V (" BOARD_NAME "), built " __DATE__ " " __TIME__ "\n");
 	if (fdt_scan(fdt, &bi))
 		kprintf("warning: no valid device tree at %lx\n", (uint64_t)fdt);
@@ -88,6 +109,7 @@ void kmain(uint64_t hart, const void *fdt)
 	}
 #endif
 	video_init();
+	sysinfo_init(hart, &bi);
 	ver = sbi_base(0);
 	kprintf("%s, hart %lu, SBI %ld.%ld\n", bi.model, hart, ver >> 24, ver & 0xffffff);
 
@@ -107,7 +129,7 @@ void kmain(uint64_t hart, const void *fdt)
 	mouse_reset();
 	sound_init();
 	usb_init();
-	net_init(bi.mac);
+	net_init(bi.mac ? bi.mac : mac_arg(bi.args));
 	dos_init(_end, (void *)top, disk_init(bi.initrd, bi.initrd_end));
 
 	/* no RTC yet: dostime=YYYYMMDDhhmmss from the boot arguments */

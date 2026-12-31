@@ -140,7 +140,26 @@ struct bootinfo {
 	uint64_t initrd, initrd_end;	/* the RAM disk, from booti's 2nd argument */
 	const uint8_t *mac;		/* address of Ethernet controller 0, filled in by U-Boot, or NULL */
 };
-int fdt_scan(const void *fdt, struct bootinfo *bi);
+int fdt_scan(const void *fdt, struct bootinfo *bi);	/* fills in the cores in sysinfo too */
+
+/* sysinfo.c: INT 15h AH=F0h. Programs know this layout: only add at the end */
+extern struct sysinfo {
+	uint64_t memory;		/* bytes of RAM */
+	uint64_t hz;			/* measured speed of this core, or 0 */
+	uint64_t mvendorid, marchid, mimpid;
+	uint64_t hart;			/* the core that DOS runs on */
+	uint32_t cores;			/* that can run a system like this one; 0: not in the device tree */
+	uint32_t sbi_name, sbi_version;	/* of the firmware: 1 = OpenSBI */
+	uint32_t reserved;
+	char model[64];			/* of the board */
+	char soc[32];			/* BOARD_NAME */
+	char compatible[64];		/* the SoC in the device tree ("starfive,jh7110s"), or "" */
+	char cpu[64];			/* "compatible" of this core, or "" */
+	char isa[512];			/* "riscv,isa" of this core, or "" */
+} sysinfo;
+void sysinfo_init(uint64_t hart, const struct bootinfo *bi);
+void sysinfo_copy(char *d, const char *s, size_t size);
+void sysinfo_get(struct frame *f);
 
 /* ramdisk.c */
 int ramdisk_init(uint64_t start, uint64_t end);	/* returns 0 if there is none */
