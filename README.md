@@ -1,7 +1,8 @@
 # DOS for RISC-V
 
 FreeDOS, ported to RISC-V, runs on the bare metal of four small RISC-V boards: the StarFive VisionFive 2 Lite, and the
-Milk-V Jupiter, Duo S and Duo. With screen, sound, USB keyboard and mouse, a disk, network, Doom, Quake and Quake II. No Linux and no x86 emulator are involved.
+Milk-V Jupiter, Duo S and Duo. With screen, sound, USB keyboard and mouse, a disk, network, Doom, Quake and Quake II. No Linux is involved, and DOS and these games are
+RISC-V programs, not emulated. Old x86 DOS games run too, with a separate emulator: [rvto86](https://github.com/Opvolger/rvto86).
 
 ![SYSFETCH in DOS on the Milk-V Jupiter: board, processor, memory, screen, disk and network](docs/images/milkv-jupiter/sysfetch.png)
 
@@ -39,8 +40,9 @@ and the diary of the project. Most of the work was done by Claude Code, with the
 
 Run DOS natively, on the bare metal of a StarFive JH7110 board: a RISC-V port of FreeDOS, with the
 screen, sound, keyboard, mouse and disk of the board, good enough to play Doom, Doom II, Quake and Quake II. No Linux and
-**no x86 emulator** (decided by the user). DOS programs are RISC-V programs that we compile ourselves;
-existing x86 programs do not run.
+**no x86 emulator** in DOS itself (decided by the user). DOS programs are RISC-V programs that we compile ourselves.
+Existing x86 programs run only in [rvto86](https://github.com/Opvolger/rvto86), a separate program in a repository of its
+own (asked by the user on 2026-12-31).
 
 Since 2026-12-30 also on other RISC-V boards (asked by the user): one source for all, the same programs, and for each board a
 directory with its drivers.
@@ -708,6 +710,9 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-31:** All four boards run the same version now and pass their tests. `SYSFETCH` shows the right board and processor on each. Open in the plan: the rest of the
   network (step 11), the mission packs of Quake II and music.
 - **2026-12-31:** `board-tools/doscc` compiles one or more C files for DOS without the `Makefile`; the example below was run in QEMU and on the VisionFive.
+- **2026-12-31:** Old x86 DOS games, asked by the user: [rvto86](https://github.com/Opvolger/rvto86), a PC emulator as a program for this DOS, with the
+  processor of tiny386. On the VisionFive Pinball Fantasies, SimCity 2000, Civilization, Micro Machines and Tank Wars run, at 58 to 70 pictures/s.
+  Not tried on the other boards yet.
 
 ## Compile your own code
 
@@ -761,7 +766,7 @@ The same `.EXE` runs on all boards. What there is to use:
   `programs/vidtest.c`, `programs/moustest.c` and `programs/sndtest.c`.
 - 64 KB of stack; for more: `STACK=0x40000 doscc ...`.
 
-What does not work: x86 programs without their source, x86 assembler, writing to the hardware of a PC, C++, and libraries of Linux.
+What does not work: x86 programs without their source (for those there is [rvto86](https://github.com/Opvolger/rvto86)), x86 assembler, writing to the hardware of a PC, C++, and libraries of Linux.
 
 To have a program on drive A: each time, put it in `programs/` and in the `Makefile`, see *A new program* in
 [Working with the board](#working-with-the-board).
