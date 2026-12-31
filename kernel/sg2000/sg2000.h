@@ -34,10 +34,6 @@ int usb_bulk_wait(void);		/* until it is ready; returns 0 if ok */
 void usb_sound_poll(void);
 void usb_sound_start(void);
 
-/* sound.c, called by dwc2.c with interrupts off */
-void sound_attach(int on);
-int sound_packet(int16_t *out, int frames);	/* returns 0 if the sound can stop */
-
 /* dlink.c, called by dwc2.c with interrupts off */
 void dlink_attach(uint32_t max_pixels);	/* a display is ready to use, or again after an error */
 void dlink_detach(void);

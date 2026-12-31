@@ -127,8 +127,9 @@ void trap(struct frame *f)
 
 		next_tick += TICK;
 		sbi_set_timer(next_tick);
-		if (++parts < TIMER_PARTS) {	/* more often than DOS wants, for USB */
+		if (++parts < TIMER_PARTS) {	/* more often than DOS wants, for USB and sound */
 			usb_poll();
+			sound_tick();
 			return;
 		}
 		parts = 0;

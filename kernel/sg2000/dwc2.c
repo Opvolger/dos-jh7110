@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
  * USB 2.0 host of the Milk-V Duo S (SG2000): the Synopsys DWC2 controller, hubs, hot plug, keyboards and
- * mice, the bulk endpoint of a DisplayLink adapter for dlink.c, and a sound card for sound.c. See docs/milkv-duo-s.md.
+ * mice, the bulk endpoint of a DisplayLink adapter for dlink.c, and a sound card for ../pcm/pcm.c. See docs/milkv-duo-s.md.
  *
  * The hubs, ports and devices work as in ../xhci/usb.c, with small state machines ("tasks"). This
  * controller is simpler than xHCI: it has "host channels" that do one transfer each, and for slow devices
@@ -11,6 +11,7 @@
  * (GPL-2.0+; Copyright (C) 2012 Oleksandr Tymoshenko, (C) 2014 Marek Vasut), with the changes of Milk-V.
  */
 #include "sg2000.h"
+#include "../pcm/pcm.h"
 #include "usb.h"
 
 #ifdef USB_DEBUG
@@ -314,7 +315,7 @@ void usb_sound_poll(void)
 	n = 44;
 	if (++sound.tenth == 10)
 		sound.tenth = 0, n = 45;
-	if (!sound_packet(packet, n)) {
+	if (!pcm_take(packet, n)) {
 		sound_off();
 		debug("sound stops, %d times late\n", (int)sound.missed);
 		return;
@@ -536,7 +537,7 @@ static void mark_gone(struct dev *d)
 		sound_off();
 		sound.d = NULL;
 		stop_channel(CH_SOUND);
-		sound_attach(0);
+		pcm_attach(0);
 	}
 	if (screen.d == d) {
 		dlink_detach();
@@ -741,7 +742,7 @@ static int set_up(void)
 				}
 			}
 			sound.d = d;
-			sound_attach(1);
+			pcm_attach(1);
 		}
 		d->configured = 1;
 		new_dev = d;

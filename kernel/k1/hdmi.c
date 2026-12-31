@@ -15,8 +15,10 @@ struct signal {
 	uint8_t positive;			/* both syncs */
 	uint32_t khz;
 };
+/* 640x480 is normally 25.2 MHz with 800 pixels for a line, but then the sound breaks off all the time, and also with
+   27.7 MHz and 880 pixels. A line takes as long as normal */
 static const struct signal signals[] = {
-	{ 640, 16, 96, 48, 480, 10, 2, 33, 0, 25200 },
+	{ 640, 32, 96, 192, 480, 10, 2, 33, 0, 30240 },
 	{ 800, 40, 128, 88, 600, 1, 4, 23, 1, 40000 },
 	{ 1024, 24, 136, 160, 768, 3, 6, 29, 0, 65000 },
 	{ 1280, 110, 40, 220, 720, 5, 5, 20, 1, 74250 },

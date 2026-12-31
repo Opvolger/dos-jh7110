@@ -1,0 +1,4 @@
+# C:\BOOT\BOOT.SCR for the Milk-V Jupiter, made by "make BOARD=k1 installdos". U-Boot runs it when its settings
+# say so, see docs/milkv-jupiter.md. If this fails, U-Boot goes on with the system on the SD card
+echo Starting DOS from the eMMC
+load mmc 2:1 0x10000000 /BOOT/KERNEL.IMG && load mmc 2:1 0x21000000 /BOOT/DISK.IMG && setenv bootargs ethaddr=${ethaddr} && booti 0x10000000 0x21000000:${filesize} ${fdtcontroladdr}

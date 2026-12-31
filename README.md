@@ -10,7 +10,7 @@ The boards:
 | StarFive VisionFive 2 Lite (JH7110S) | `jh7110` (the default) | **works**; HDMI picture and sound, NVMe disk, 1 Gbit/s network, Doom, Quake and Quake II. All automatic tests pass on the board. [Do it yourself](docs/visionfive-2-lite.md) |
 | Milk-V Duo S (SG2000) | `sg2000` | **works**: Doom, Quake and Quake II, with the picture on an old USB 2.0 DisplayLink adapter, USB keyboard and mouse, SD card, sound with a USB sound card, network at 100 Mbit/s. [Do it yourself](docs/milkv-duo-s.md) |
 | Milk-V Duo, the first one (CV1800B, 64 MB), on its IO board | `cv1800b` | the drivers of the Duo S; **works**: Doom with sound, Quake, and Quake II, also on a server over the network. `make test` passes on the board; `docs/milkv-duo.md` |
-| Milk-V Jupiter (SpacemiT K1) | `k1` | **DOS works on the board** and `make test` passes: HDMI picture, USB keyboard and mouse are found. Doom, Quake and Quake II run from drive C: on the eMMC, 1 Gbit/s network. It does not start DOS by itself yet, no sound. [State and first start](docs/milkv-jupiter.md) |
+| Milk-V Jupiter (SpacemiT K1) | `k1` | **DOS works on the board** and `make test` passes: HDMI picture and sound, USB keyboard and mouse, 1 Gbit/s network. Doom, Quake and Quake II run from drive C: on the eMMC, and it starts DOS by itself. [State and first start](docs/milkv-jupiter.md) |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
 How fast are the games? Pictures per second in `-timedemo demo1`, with sound (the Jupiter: without):
@@ -62,7 +62,7 @@ directory with its drivers.
 | Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board joins a server on a PC (59 pictures/s, ping 16 ms); Quake and Quake II on the board are the server for a player on a PC. Doom: not yet |
 | Step 12: system information, like `neofetch` | 🔶 | `SYSFETCH`, one source for RISC-V DOS and FreeDOS on x86, in a repository of its own; works on the Jupiter (2026-12-31) and in QEMU; not tried on the other boards |
 | Step 13: several boards, Milk-V Duo S | ✅ | the Duo S starts DOS from its SD card; Doom, Quake and Quake II played by the user on a DisplayLink screen (2026-12-30). SD card 17-19 MB/s read, 10 MB/s write. All tests pass on the VisionFive with the split kernel. Merged into `main` |
-| Step 14: Milk-V Jupiter | 🔶 | started on the board (2026-12-30), serial port and RAM disk. On the board `make test` passes, HDMI and USB work and the speed of the games is measured (2026-12-31). Drive C: on the eMMC has the games. Next: start by itself; no sound |
+| Step 14: Milk-V Jupiter | 🔶 | started on the board (2026-12-30), serial port and RAM disk. On the board `make test` passes, HDMI and USB work and the speed of the games is measured (2026-12-31). Drive C: on the eMMC has the games. DOS starts by itself, with sound over HDMI (2026-12-31). Next: play Doom and Quake by hand |
 | Step 15: Milk-V Duo (64 MB) | 🔶 | `make test` passes on the board; Doom, Quake and Quake II played by the user (2026-12-30). Open: `testdisk` on the board |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
@@ -296,10 +296,10 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Start it on the board (2026-12-30, over the network)
    - [x] Drivers: USB, HDMI, eMMC, network, restart with the watchdog; USB, eMMC and network tested on the model
    - [x] `make BOARD=k1 test` on the board (2026-12-31), with the restart by the watchdog
-   - [ ] Each of these drivers on the board: HDMI passes `testvideo` and `testvesa`, USB finds keyboard and mouse; `DHCP` and `PING` work; `testdisk` passes on the eMMC; Quake II played by the user with keyboard and mouse
-   - [ ] DOS on the eMMC, that starts by itself
-   - [ ] Sound
-   - [x] The speed of Doom, Quake and Quake II, from the RAM disk
+   - [x] Each of these drivers on the board: HDMI passes `testvideo` and `testvesa`, USB finds keyboard and mouse; `DHCP`, `PING` and `HTGET` work; `testdisk` passes on the eMMC; Quake II played by the user with keyboard and mouse
+   - [x] DOS on the eMMC, that starts by itself (2026-12-31)
+   - [x] Sound over HDMI, `testsound` passes (2026-12-31)
+   - [x] The speed of Doom, Quake and Quake II, with sound
    - [x] By hand: play Quake II (2026-12-31)
    - [ ] By hand: play Doom and Quake
 15. [ ] Milk-V Duo with 64 MB on its IO board (see `docs/milkv-duo.md`).
@@ -442,6 +442,7 @@ kernel/cv1800b/   Milk-V Duo, 64 MB: only settings, the drivers are those of sg2
 kernel/k1/        Milk-V Jupiter: board.c, hdmi.c, usb_power.c, net.c
 kernel/xhci/      USB for the VisionFive and the Jupiter
 kernel/sdhci/     SD card (Duo S, Duo) and eMMC (Jupiter)
+kernel/pcm/       INT 66h and the mixing of sound (Duo S, Duo, Jupiter)
 kernel/virt/      the "virt" machine of QEMU
 kernel/stub/      empty drivers
 docs/             designs of the drivers
@@ -502,7 +503,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - `make BOARD=sg2000 ...`: `run`, `test`, `testdisk` (= `testnvme`), `sdfiles`. `board-tools/boards.py` has the prompt and the
   addresses of each board.
 - `make installdos`: puts `BOOT.SCR`, the kernel and the RAM disk in `C:\BOOT`. `bootflow scan`, the normal
-  boot command of U-Boot, finds and runs the script; U-Boot itself is not changed. **Run it again after
+  boot command of U-Boot, finds and runs the script; U-Boot itself is not changed. (Jupiter: one line in the settings of U-Boot, see its document.) **Run it again after
   each change of the kernel or the programs**, else a cold start gives the old version.
 - `make installdoom`: DOS copies Doom and the WAD files from a RAM disk to `C:\DOOM` and `C:\DOOM2`.
   Start: `c:`, `cd \doom`, `doom`. Speed: `doom -timedemo demo1`.
@@ -690,3 +691,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
   and measures 1600 MHz. `DHCP` and `PING` work on the Jupiter too.
 - **2026-12-31:** Drive C: on the eMMC of the Jupiter: 22 MB/s read, 28 MB/s write, `testdisk` passes. Doom, Quake and Quake II are installed and checked with U-Boot. The spare partition
   table at the end of the eMMC is still the old one, because the first `formatnvme` stopped too early: `crc32` of this U-Boot prints nothing.
+- **2026-12-31:** The Jupiter starts DOS by itself from the eMMC, 6.6 s after U-Boot begins. LibreELEC on the SD card is kept and starts when `C:\BOOT` is not there.
+- **2026-12-31:** Sound over HDMI on the Jupiter, the registers were compared with a running Linux. The sound broke off with the usual signal for 640x480 only, so that signal
+  has longer pauses now. `INT 66h` and the mixing are shared with the Duo S (`kernel/pcm/`): **the Duo S and Duo have not been tested on the board with this**, their models pass.
+- **2026-12-31:** The slow answers to `PING` came from the other computer, which had a cable and WiFi in the same network. `HTGET` works on the Jupiter.

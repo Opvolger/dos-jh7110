@@ -247,7 +247,7 @@ testqemu:			## test the kernel in QEMU, with models of the boards (first: tests/
 	tests/qemu/test.sh
 testsound: all			## test the HDMI sound with the capture device
 	python3 -I board-tools/run.py --test-sound $(K)/kernel.img build/disk.img
-installdos: $(K)/kernel.img build/boot.img	## put DOS on drive C:, so that the board starts it without this computer
+installdos: $(K)/kernel.img $(K)/boot.img	## put DOS on drive C:, so that the board starts it without this computer
 	python3 -I board-tools/run.py --install $^
 sdfiles: $(K)/kernel.img build/disk.img	## BOARD=sg2000 or cv1800b: the files to start DOS from an SD card (BOOT_SD=boot.sd of Milk-V: also by itself), see docs/milkv-duo-s.md
 	mkdir -p $(K)/sdcard/DOS
@@ -255,11 +255,12 @@ sdfiles: $(K)/kernel.img build/disk.img	## BOARD=sg2000 or cv1800b: the files to
 	cp build/disk.img $(K)/sdcard/DOS/DISK.IMG
 	$(if $(BOOT_SD),python3 -I board-tools/mkfit.py "$(BOOT_SD)" $(K)/kernel.img build/disk.img $(K)/sdcard/boot.sd)
 	@echo "Copy $(K)/sdcard/DOS$(if $(BOOT_SD), and boot.sd (keep the old one: it starts Linux)) to the first partition of the card"
-build/boot.img: board-tools/mkdisk.sh board-tools/mkscript.py board-tools/boot.txt $(K)/kernel.img build/disk.img
-	python3 -I board-tools/mkscript.py board-tools/boot.txt build/BOOT.SCR
+BOOT_TXT := $(firstword $(wildcard board-tools/boot-$(BOARD).txt) board-tools/boot.txt)
+$(K)/boot.img: board-tools/mkdisk.sh board-tools/mkscript.py $(BOOT_TXT) $(K)/kernel.img build/disk.img
+	python3 -I board-tools/mkscript.py $(BOOT_TXT) $(K)/BOOT.SCR
 	board-tools/mkdisk.sh $@ 16384 16
 	mmd -i $@ ::BOOT
-	mcopy -i $@ build/BOOT.SCR ::BOOT
+	mcopy -i $@ $(K)/BOOT.SCR ::BOOT
 	mcopy -i $@ $(K)/kernel.img ::BOOT/KERNEL.IMG
 	mcopy -i $@ build/disk.img ::BOOT/DISK.IMG
 clean:				## remove build/

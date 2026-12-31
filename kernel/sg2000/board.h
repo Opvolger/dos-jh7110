@@ -3,6 +3,7 @@
 #pragma once
 #define BOARD_NAME "SG2000"
 #define TIMER_HZ 25000000		/* the time CSR */
+#define SOUND_RATE 44100			/* of USB sound cards */
 #define TIMER_PARTS 8			/* 146 clock interrupts per second: USB keyboards and mice are polled */
 #define MEM_LIMIT 0x9e000000ul		/* above it: U-Boot, and the system of the second core in the last 2 MB */
 #define UART_BASE 0x04140000ul
