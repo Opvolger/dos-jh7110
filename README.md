@@ -13,18 +13,18 @@ The boards:
 | Milk-V Jupiter (SpacemiT K1) | `k1` | **DOS works on the board** and `make test` passes: HDMI picture and sound, USB keyboard and mouse, 1 Gbit/s network. Doom, Quake and Quake II run from drive C: on the eMMC, and it starts DOS by itself. [State and first start](docs/milkv-jupiter.md) |
 | QEMU `virt` | `virt` | serial port and RAM disk, for tests |
 
-How fast are the games? Pictures per second in `-timedemo demo1`, with sound (the Jupiter: without):
+How fast are the games? Pictures per second in `-timedemo demo1`, with sound:
 
 | Game | Jupiter | VisionFive 2 Lite | Duo S | Duo, 64 MB |
 | --- | --- | --- | --- | --- |
-| Doom, 320x200 | 361 | 286 | 71 | 70 |
-| Doom II, 320x200 | 303 | 254 | 69 | 66 |
-| Quake, 320x240 | 215 | 157 | 43 | 41 |
-| Quake, 640x480 | 105 | 66 | 25 | 24 |
-| Quake II, 320x240 | 139 | 101 | 32 | 31 |
-| Quake II, 640x480 | 76 | 48 | 20 | 19 |
+| Doom, 320x200 | 348 | 286 | 71 | 70 |
+| Doom II, 320x200 | 293 | 254 | 69 | 66 |
+| Quake, 320x240 | 204 | 157 | 43 | 41 |
+| Quake, 640x480 | 100 | 66 | 25 | 24 |
+| Quake II, 320x240 | 133 | 101 | 32 | 31 |
+| Quake II, 640x480 | 74 | 48 | 20 | 19 |
 
-The Jupiter has no sound driver yet, so its numbers are a little too good to compare. The Jupiter and the VisionFive have HDMI; the two Duo boards send each picture over USB 2.0. More sizes: [the Jupiter](docs/milkv-jupiter.md#speed), [the Duo and Duo S](docs/milkv-duo.md#speed), and [the VisionFive](docs/visionfive-2-lite.md).
+The Jupiter and the VisionFive have HDMI; the two Duo boards send each picture over USB 2.0. More sizes: [the Jupiter](docs/milkv-jupiter.md#speed), [the Duo and Duo S](docs/milkv-duo.md#speed), and [the VisionFive](docs/visionfive-2-lite.md).
 
 **Want to try it? See [Try it yourself](#try-it-yourself).** What is what, with diagrams: [How it works](#how-it-works). The rest of this file is the plan, the design
 and the diary of the project. Most of the work was done by Claude Code, with the owner of the board.
@@ -316,10 +316,9 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
 
 ### First evening with the boards
 
-1. **VisionFive** (cable and power plug as always): `make test`, then `make testvideo testsound testnvme`, then a game. Nothing should
-   have changed. If something fails, `git switch main` is the old state. `make installdos` only after that.
+1. **VisionFive:** done on 2026-12-31, see the progress log.
 2. **Duo S:** done on 2026-12-30, see the progress log.
-3. **Jupiter:** see *Next* in `docs/milkv-jupiter.md`. Do not switch off its plug: it may not start again by itself.
+3. **Jupiter:** done on 2026-12-31. Do not switch off its plug: it may not start again by itself.
 
 Assumptions made while the user was away, right for the Duo S: it has an SD card (not eMMC), is started in the RISC-V position of its switch, and is
 reached with the same serial adapter as the VisionFive (`SERIAL_PORT` chooses another one).
@@ -679,7 +678,7 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-30:** First start on the Milk-V Jupiter, over the network: DOS works on the serial port with the RAM disk. The SBI cannot restart the board
   (error -2), so the kernel uses the watchdog now. After some power cuts the board did not start by itself any more and waits for its power button, so the rest is
   written without it: HDMI, USB, eMMC and network. All but HDMI pass their tests on the models. The xHCI driver (`kernel/xhci/`), the
-  SDHCI driver (`kernel/sdhci/`) and `INT 60h` (`kernel/net.c`) are now shared by the boards. **The VisionFive has not been tested on the board with these changes.**
+  SDHCI driver (`kernel/sdhci/`) and `INT 60h` (`kernel/net.c`) are now shared by the boards. The VisionFive was tested on the board with these changes on 2026-12-31.
 - **2026-12-31:** The checkmarks of the plan compared with the earlier sessions and brought up to date.
 - **2026-12-31:** The new drivers of the Jupiter on the board for the first time. HDMI shows text and the eMMC answers. The reset of xHCI does not end: Linux
   also switches on the USB 3 PHY, so the driver does that now, and keyboard and mouse are found. This U-Boot does not put the network address in the device tree; `run.py` passes it
@@ -695,3 +694,5 @@ Serial: `/dev/ttyUSB0`, 115200 baud. Tools come from `~/code/linux-drm-jh7110` u
 - **2026-12-31:** Sound over HDMI on the Jupiter, the registers were compared with a running Linux. The sound broke off with the usual signal for 640x480 only, so that signal
   has longer pauses now. `INT 66h` and the mixing are shared with the Duo S (`kernel/pcm/`): **the Duo S and Duo have not been tested on the board with this**, their models pass.
 - **2026-12-31:** The slow answers to `PING` came from the other computer, which had a cable and WiFi in the same network. `HTGET` works on the Jupiter.
+- **2026-12-31:** The VisionFive with the shared drivers, on the board: `test`, `testvideo`, `testvesa`, `testsound` and `testdisk` pass, `DHCP` and `PING` work, and the
+  games are as fast as before (within 2%). This version is on its NVMe disk and starts by itself.
