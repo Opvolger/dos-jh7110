@@ -4,7 +4,7 @@ Status (2026-12-31): **works on the board**, all tests pass. DOS starts from the
 keyboard and mouse, and the SD card as drive C:. Doom, Quake and Quake II were played on it. Sound comes from a USB sound card.
 The network works at 100 Mbit/s.
 
-![SYSFETCH in DOS on the Milk-V Duo S, photo of the monitor](sysfetch-milkv-duo-s.jpg)
+![SYSFETCH in DOS on the Milk-V Duo S, photo of the monitor](images/milkv-duo-s/sysfetch.jpg)
 
 ## Do it yourself
 
@@ -250,3 +250,21 @@ For more text from the USB driver: `make -s BOARD=sg2000 K=build/dbg CC="riscv64
 ## Later
 
 - **Sound of the board itself:** the chip has an audio output on the pins; not looked at yet.
+
+## Pictures of the games
+
+Photos of the monitor, during the demos of the games (`-timedemo demo1`).
+
+![Doom in DOS on the Milk-V Duo S](images/milkv-duo-s/doom-1.jpg)
+
+![Doom in DOS on the Milk-V Duo S](images/milkv-duo-s/doom-2.jpg)
+
+![Quake in DOS on the Milk-V Duo S](images/milkv-duo-s/quake-1.jpg)
+
+![Quake in DOS on the Milk-V Duo S](images/milkv-duo-s/quake-2.jpg)
+
+![Quake in DOS on the Milk-V Duo S](images/milkv-duo-s/quake-3.jpg)
+
+![Quake II in DOS on the Milk-V Duo S](images/milkv-duo-s/quake2-1.jpg)
+
+![Quake II in DOS on the Milk-V Duo S](images/milkv-duo-s/quake2-2.jpg)

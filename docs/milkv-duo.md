@@ -11,7 +11,7 @@ sound, network and the card work in the same way.
 
 Labels: **[S]** read in the sources or documentation of Milk-V; **[A]** assumed, look at it on the board.
 
-![SYSFETCH in DOS on the Milk-V Duo, photo of the monitor](sysfetch-milkv-duo.jpg)
+![SYSFETCH in DOS on the Milk-V Duo, photo of the monitor](images/milkv-duo/sysfetch.jpg)
 
 ## Differences from the Duo S
 
@@ -92,3 +92,29 @@ must be the newest builds, for 64 MB.
 
 `make testqemu` runs the tests on the machine `duo` (64 MB) too: DOS, SD card, USB, VESA modes, network and the speed of the picture.
 The devices are those of the model of the Duo S.
+
+## Pictures of the games
+
+Photos of the monitor, during the demos of the games (`-timedemo demo1`).
+
+![Doom in DOS on the Milk-V Duo](images/milkv-duo/doom-1.jpg)
+
+![Doom in DOS on the Milk-V Duo](images/milkv-duo/doom-2.jpg)
+
+![Doom in DOS on the Milk-V Duo](images/milkv-duo/doom-3.jpg)
+
+![Doom in DOS on the Milk-V Duo](images/milkv-duo/doom-4.jpg)
+
+![Quake in DOS on the Milk-V Duo](images/milkv-duo/quake-1.jpg)
+
+![Quake in DOS on the Milk-V Duo](images/milkv-duo/quake-2.jpg)
+
+![Quake in DOS on the Milk-V Duo](images/milkv-duo/quake-3.jpg)
+
+![Quake II in DOS on the Milk-V Duo](images/milkv-duo/quake2-1.jpg)
+
+![Quake II in DOS on the Milk-V Duo](images/milkv-duo/quake2-2.jpg)
+
+![Quake II in DOS on the Milk-V Duo](images/milkv-duo/quake2-3.jpg)
+
+![Quake II in DOS on the Milk-V Duo](images/milkv-duo/quake2-4.jpg)

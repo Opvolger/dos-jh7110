@@ -17,7 +17,7 @@ and network. Doom, Quake and Quake II were played on it, from drive C: on the eM
 
 The models in QEMU are made from the same sources as the drivers, by the same author: they find mistakes in the code, not wrong ideas about the chip.
 
-![SYSFETCH in DOS on the Milk-V Jupiter](sysfetch-milkv-jupiter.png)
+![SYSFETCH in DOS on the Milk-V Jupiter](images/milkv-jupiter/sysfetch.png)
 
 ## Do it yourself
 
@@ -154,3 +154,13 @@ A USB sound card, as on the Duo S, does not work here: the xHCI driver cannot do
 ## Next
 
 NVMe, SD card, WiFi: no driver.
+
+## Pictures of the games
+
+Taken from the HDMI output with a capture device.
+
+![Doom in DOS on the Milk-V Jupiter](images/milkv-jupiter/doom.jpg)
+
+![Quake in DOS on the Milk-V Jupiter](images/milkv-jupiter/quake.jpg)
+
+![Quake II in DOS on the Milk-V Jupiter](images/milkv-jupiter/quake2.jpg)

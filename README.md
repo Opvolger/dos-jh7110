@@ -3,7 +3,7 @@
 FreeDOS, ported to RISC-V, runs on the bare metal of four small RISC-V boards: the StarFive VisionFive 2 Lite, and the
 Milk-V Jupiter, Duo S and Duo. With screen, sound, USB keyboard and mouse, a disk, network, Doom, Quake and Quake II. No Linux and no x86 emulator are involved.
 
-![SYSFETCH in DOS on the Milk-V Jupiter: board, processor, memory, screen, disk and network](docs/sysfetch-milkv-jupiter.png)
+![SYSFETCH in DOS on the Milk-V Jupiter: board, processor, memory, screen, disk and network](docs/images/milkv-jupiter/sysfetch.png)
 
 The boards. On all four the automatic tests pass, DOS starts by itself, and Doom, Quake and Quake II run with sound (2026-12-31):
 
@@ -248,11 +248,11 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
 8. [x] Doom and Doom II: `games/doomgeneric`, with sound effects and music (OPL emulation). The user owns
        both on Steam; under `~/.local/share/Steam/steamapps/common/` the original data files are
        `Ultimate Doom/base/DOOM.WAD` (12 MB) and `Doom 2/base/DOOM2.WAD` (14 MB). Not the ones in
-       `rerelease/`. **Never commit WAD files or pictures from the game:** they are not free. They only go
-       to `build/` (not in git) and to drive C:. `make installdoom` does that.
+       `rerelease/`. **Never commit WAD files:** they are not free. They only go to `build/` (not in git)
+       and to drive C:. `make installdoom` does that. Pictures of the games in `docs/images/` are allowed (the user, 2026-12-31).
 
 9. [x] Quake: `games/quakegeneric`, with sound effects and a choice of the picture size. The user owns it on Steam
-       (`Quake/Id1/PAK0.PAK`, `PAK1.PAK`; the same rule: never commit game data or pictures).
+       (`Quake/Id1/PAK0.PAK`, `PAK1.PAK`; the same rule: never commit game data).
    - [x] By hand: play it with the USB keyboard and mouse (2026-12-30, on the Duo S and the Duo)
 10. [x] Quake II: `games/quake2generic`, with sound effects and films (Steam: `Quake 2/baseq2`; the same rule).
    - [x] By hand: play it with the USB keyboard and mouse

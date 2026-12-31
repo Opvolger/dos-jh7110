@@ -3,7 +3,7 @@
 Status (2026-12-31): **works on the board**: HDMI picture and sound, USB keyboard and mouse, an NVMe disk as drive C:, network at 1 Gbit/s, Doom,
 Quake and Quake II. This was the first board of the project. All automatic tests pass on it.
 
-![SYSFETCH in DOS on the VisionFive 2 Lite](sysfetch-visionfive-2-lite.png)
+![SYSFETCH in DOS on the VisionFive 2 Lite](images/visionfive-2-lite/sysfetch.png)
 
 ## Do it yourself
 
@@ -159,3 +159,13 @@ There is no music yet, and the mission packs do not work: each of them needs its
 - `booti` prints two `reserving fdt memory region failed` errors; harmless so far.
 
 More about the drivers: [usb.md](usb.md), [video-and-sound.md](video-and-sound.md), [network.md](network.md).
+
+## Pictures of the games
+
+Taken from the HDMI output with a capture device.
+
+![Doom in DOS on the VisionFive 2 Lite](images/visionfive-2-lite/doom.jpg)
+
+![Quake in DOS on the VisionFive 2 Lite](images/visionfive-2-lite/quake.jpg)
+
+![Quake II in DOS on the VisionFive 2 Lite](images/visionfive-2-lite/quake2.jpg)
