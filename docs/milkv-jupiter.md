@@ -12,7 +12,7 @@ After that, drivers were written for the screen, USB, the eMMC, the network and 
 | Drive C: on the eMMC | **works**: `make testdisk` passes; 22 MB/s read, 28 MB/s write. Doom, Quake and Quake II are on it | passes |
 | Network, 1 Gbit/s | **works**: `DHCP`, `PING` (0.7 to 1.1 ms to the router), `HTGET` from the internet. About slow answers see [Things that went wrong](#things-that-went-wrong) | passes |
 | Screen, HDMI 640x480 to 1280x1024 | **works**: `testvideo` and `testvesa` pass, all 12 sizes. In the first picture about 4 pixels at the left were missing, later not any more | there is no model of it |
-| Sound over HDMI | **works**: `testsound` passes, also in the games. See [Sound](#sound) | there is no model of it |
+| Sound over HDMI | **works**: `testsound` passes, and the user played Doom, Quake and Quake II with it. See [Sound](#sound) | there is no model of it |
 | Start without a computer | **works**: DOS from the eMMC, 6.6 s after U-Boot begins, see [By itself](#by-itself) | |
 | NVMe, SD card, USB 3, WiFi | no driver | |
 
@@ -152,5 +152,4 @@ A USB sound card, as on the Duo S, does not work here: the xHCI driver cannot do
 
 ## Next
 
-1. Play Doom and Quake by hand, with sound.
-2. NVMe, SD card, WiFi: no driver.
+NVMe, SD card, WiFi: no driver.

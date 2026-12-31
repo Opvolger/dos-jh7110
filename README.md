@@ -62,7 +62,7 @@ directory with its drivers.
 | Step 11: network | 🔶 | `DHCP`, `PING` and `HTGET` (39 MB/s from a web server to C:) work on the board at 1 Gbit/s. Quake II on the board joins a server on a PC (59 pictures/s, ping 16 ms); Quake and Quake II on the board are the server for a player on a PC. Doom: not yet |
 | Step 12: system information, like `neofetch` | 🔶 | `SYSFETCH`, one source for RISC-V DOS and FreeDOS on x86, in a repository of its own; works on the Jupiter (2026-12-31) and in QEMU; not tried on the other boards |
 | Step 13: several boards, Milk-V Duo S | ✅ | the Duo S starts DOS from its SD card; Doom, Quake and Quake II played by the user on a DisplayLink screen (2026-12-30). SD card 17-19 MB/s read, 10 MB/s write. All tests pass on the VisionFive with the split kernel. Merged into `main` |
-| Step 14: Milk-V Jupiter | 🔶 | started on the board (2026-12-30), serial port and RAM disk. On the board `make test` passes, HDMI and USB work and the speed of the games is measured (2026-12-31). Drive C: on the eMMC has the games. DOS starts by itself, with sound over HDMI (2026-12-31). Next: play Doom and Quake by hand |
+| Step 14: Milk-V Jupiter | ✅ | started on the board (2026-12-30), serial port and RAM disk. On the board `make test` passes, HDMI and USB work and the speed of the games is measured (2026-12-31). Drive C: on the eMMC has the games. DOS starts by itself, with sound over HDMI, and the user played Doom, Quake and Quake II with sound (2026-12-31) |
 | Step 15: Milk-V Duo (64 MB) | 🔶 | `make test` passes on the board; Doom, Quake and Quake II played by the user (2026-12-30). Open: `testdisk` on the board |
 | Network boot (TFTP) | ✅ | `make test` loads over TFTP; serial is the fallback |
 
@@ -291,7 +291,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] The wheel of the mouse, tried by the user
    - [x] Merge into `main`
    - [x] Another name for the repository on GitHub: `dos-riscv`
-14. [ ] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
+14. [x] Milk-V Jupiter (see `docs/milkv-jupiter.md`).
    - [x] Kernel with serial port, timer and RAM disk; tested on a model
    - [x] Start it on the board (2026-12-30, over the network)
    - [x] Drivers: USB, HDMI, eMMC, network, restart with the watchdog; USB, eMMC and network tested on the model
@@ -301,7 +301,7 @@ The details are under [Design](#design), and the mistakes on the way in the [Pro
    - [x] Sound over HDMI, `testsound` passes (2026-12-31)
    - [x] The speed of Doom, Quake and Quake II, with sound
    - [x] By hand: play Quake II (2026-12-31)
-   - [ ] By hand: play Doom and Quake
+   - [x] By hand: play Doom and Quake, with sound (2026-12-31)
 15. [ ] Milk-V Duo with 64 MB on its IO board (see `docs/milkv-duo.md`).
    - [x] Kernel with the drivers of the Duo S, a model with 64 MB, card image
    - [x] Doom, Quake and Quake II in 64 MB, on the model
